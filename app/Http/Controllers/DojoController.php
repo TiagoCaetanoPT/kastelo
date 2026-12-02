@@ -1,0 +1,256 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Aluno;
+use App\Models\Graduacao;
+use App\Models\PedidoExperimental;
+use App\Models\PlanoTreino;
+use App\Models\Polo;
+use App\Models\Presenca;
+use App\Models\SessaoTreino;
+use App\Models\WhatsappGrupo;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Inertia\Inertia;
+
+class DojoController extends Controller
+{
+    public function index(Request $request)
+    {
+        $user = $request->user();
+        $role = $user->role;
+
+        if ($role === 'aluno') {
+            $meuPerfil = Aluno::with(['presencas', 'pagamentos', 'poloRelacao', 'graduacaoRelacao'])
+                ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
+                ->withCount('presencas as sessoes_registadas')
+                ->where('user_id', $user->id)
+                ->first();
+
+            if ($meuPerfil) {
+                $meuPerfil->makeHidden(['notas_tecnicas', 'notas_administrativas']);
+            }
+
+            return Inertia::render('Dashboard', [
+                'role' => 'aluno',
+                'utilizador' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'role' => $user->role,
+                ],
+                'meuPerfil' => $meuPerfil,
+            ]);
+        }
+
+        $dataBruta = (string) $request->query('data', now()->toDateString());
+        $dataFiltro = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataBruta)
+            ? $dataBruta
+            : now()->toDateString();
+
+        $isDiretor = $role === 'diretor';
+        $canAdmin = $isDiretor || $role === 'administrativo';
+        $canTech = $isDiretor || $role === 'treinador';
+
+        $camposOcultos = [];
+        if (! $canTech) {
+            $camposOcultos[] = 'notas_tecnicas';
+        }
+        if (! $canAdmin) {
+            $camposOcultos[] = 'notas_administrativas';
+        }
+
+        $alunos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao'])
+            ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
+            ->withCount('presencas as sessoes_registadas')
+            ->where('ativo', true)
+            ->orderBy('nome')
+            ->get()
+            ->makeHidden($camposOcultos);
+
+        $alunosInativos = [];
+        $pedidos = [];
+        if ($canAdmin) {
+            $alunosInativos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao'])
+                ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
+                ->where('ativo', false)
+                ->orderByDesc('updated_at')
+                ->get()
+                ->makeHidden($camposOcultos);
+
+            $pedidos = PedidoExperimental::with('poloRelacao')
+                ->whereNotIn('estado', ['Convertido', 'Arquivado'])
+                ->orderByDesc('id')
+                ->get();
+        }
+
+        $presencasDia = [];
+        $sessoesMes = 0;
+        $planos = [];
+        $sessoesTreino = [];
+        $presencasHistorico = [];
+
+        if ($canTech) {
+            $presencasDia = Presenca::whereDate('data_treino', $dataFiltro)
+                ->pluck('estado', 'aluno_id')
+                ->toArray();
+
+            $mesAtual = substr($dataFiltro, 0, 7);
+            $sessoesMes = Presenca::whereRaw("DATE_FORMAT(data_treino, '%Y-%m') = ?", [$mesAtual])
+                ->distinct()
+                ->count(DB::raw("CONCAT(data_treino, '-', COALESCE(polo_id, 0))"));
+
+            $planos = PlanoTreino::orderByDesc('id')->get();
+
+            $polosNomePorId = Polo::pluck('nome', 'id');
+
+            if (Schema::hasTable('sessoes_treino')) {
+                $sessoesTreino = SessaoTreino::with('poloRelacao:id,nome')
+                    ->orderByDesc('data_treino')
+                    ->orderByDesc('id')
+                    ->get()
+                    ->map(fn ($s) => [
+                        'id' => $s->id,
+                        'data_treino' => optional($s->data_treino)->format('Y-m-d') ?? substr((string) $s->data_treino, 0, 10),
+                        'polo_id' => $s->polo_id,
+                        'polo' => $s->poloRelacao?->nome ?? ($polosNomePorId[$s->polo_id] ?? ''),
+                        'escalao' => $s->escalao,
+                        'plano_treino_id' => $s->plano_treino_id,
+                        'hora_inicio' => $s->hora_inicio,
+                        'duracao_min' => $s->duracao_min,
+                        'estado' => $s->estado,
+                        'observacoes_pos_treino' => $s->observacoes_pos_treino,
+                    ]);
+            } else {
+                $sessoesTreino = Presenca::select('data_treino', 'polo_id', 'plano_treino_id')
+                    ->distinct()
+                    ->orderByDesc('data_treino')
+                    ->get()
+                    ->map(fn ($s) => [
+                        'data_treino' => substr((string) $s->data_treino, 0, 10),
+                        'polo_id' => $s->polo_id,
+                        'polo' => $polosNomePorId[$s->polo_id] ?? '',
+                        'escalao' => null,
+                        'plano_treino_id' => $s->plano_treino_id,
+                    ]);
+            }
+
+            $colunasPresencas = Schema::hasColumn('presencas', 'plano_treino_id')
+                ? ['id', 'aluno_id', 'polo_id', 'plano_treino_id', 'data_treino', 'estado']
+                : ['id', 'aluno_id', 'polo_id', 'data_treino', 'estado'];
+
+            $presencasHistorico = Presenca::orderByDesc('data_treino')
+                ->orderByDesc('id')
+                ->limit(400)
+                ->get($colunasPresencas)
+                ->map(fn ($p) => [
+                    'id' => $p->id,
+                    'aluno_id' => $p->aluno_id,
+                    'polo_id' => $p->polo_id,
+                    'polo' => $polosNomePorId[$p->polo_id] ?? '',
+                    'plano_treino_id' => $p->plano_treino_id ?? null,
+                    'data_treino' => substr((string) $p->data_treino, 0, 10),
+                    'estado' => $p->estado,
+                ]);
+        }
+
+        return Inertia::render('Dashboard', [
+            'role' => $role,
+            'utilizador' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+            ],
+            'alunos' => $alunos,
+            'alunosInativos' => $alunosInativos,
+            'presencasDia' => $presencasDia,
+            'sessoesMes' => $sessoesMes,
+            'planos' => $planos,
+            'sessoesTreino' => $sessoesTreino,
+            'presencasHistorico' => $presencasHistorico,
+            'pedidos' => $pedidos,
+            'dataFiltro' => $dataFiltro,
+            'whatsappGrupos' => WhatsappGrupo::orderBy('nome')->get(),
+            'polos' => Polo::orderBy('ordem')->orderBy('nome')->get(),
+            'graduacoes' => Graduacao::orderBy('ordem')->get(),
+        ]);
+    }
+
+    public function exportCsv(Request $request)
+    {
+        abort_unless(in_array($request->user()->role, ['diretor', 'administrativo']), 403);
+
+        $alunos = Aluno::with(['pagamentos', 'poloRelacao', 'graduacaoRelacao'])
+            ->where('ativo', true)
+            ->withCount(['presencas as total_presencas' => fn ($q) => $q->where('estado', 'Presente')])
+            ->orderBy('nome')
+            ->get();
+
+        $filename = 'kastelo_alunos_' . now()->format('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($alunos) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, [
+                'ID',
+                'Nome',
+                'Género',
+                'Data Nascimento',
+                'Nº Identificação',
+                'Escalão',
+                'Polo',
+                'Graduação',
+                'NIF',
+                'Morada',
+                'Código Postal',
+                'Localidade',
+                'NIF Faturação',
+                'Morada Faturação',
+                'Encarregado',
+                'Tel. Encarregado',
+                'Telemóvel',
+                'Mensalidade (€)',
+                'Estado Mensalidade',
+                'Seguro FNK-P',
+                'Apto Exame',
+                'Total Presenças',
+                'Observações Públicas',
+            ], ';');
+
+            foreach ($alunos as $a) {
+                $poloNome = $a->poloRelacao?->nome ?? $a->polo ?? '-';
+                $graduacaoNome = $a->graduacaoRelacao?->nome ?? $a->graduacao ?? '-';
+
+                fputcsv($out, [
+                    $a->id,
+                    $a->nome,
+                    $a->genero ?? '-',
+                    $a->data_nascimento ?? '-',
+                    $a->num_identificacao ?? '-',
+                    $a->escalao,
+                    $poloNome,
+                    $graduacaoNome,
+                    $a->nif ?? '-',
+                    $a->morada ?? '-',
+                    $a->codigo_postal ?? '-',
+                    $a->localidade ?? '-',
+                    $a->faturacao_diferente ? ($a->faturacao_nif ?? '-') : ($a->nif ?? '-'),
+                    $a->faturacao_diferente ? trim("{$a->faturacao_morada}, {$a->faturacao_codigo_postal} {$a->faturacao_localidade}") : 'Igual à residência',
+                    $a->encarregado ?? '-',
+                    $a->encarregado_telefone ?? '-',
+                    $a->telefone,
+                    number_format((float) $a->mensalidade_valor, 2, ',', ''),
+                    $a->mensalidade_estado,
+                    $a->seguro_estado,
+                    $a->apto_exame ? 'Sim' : 'Não',
+                    $a->total_presencas,
+                    $a->notas ?? '',
+                ], ';');
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+}

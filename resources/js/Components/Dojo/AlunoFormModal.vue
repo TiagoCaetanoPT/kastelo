@@ -1,0 +1,613 @@
+<script setup>
+import { ref, watch, computed } from 'vue';
+import { useForm } from '@inertiajs/vue3';
+
+const props = defineProps({
+    aberto: Boolean,
+    aluno: { type: Object, default: null },
+    canAdmin: Boolean,
+    canTech: Boolean,
+    polos: { type: Array, default: () => [] },
+    graduacoes: { type: Array, default: () => [] },
+});
+
+const emit = defineEmits(['fechar']);
+
+const abaAtiva = ref('desportivo'); // 'desportivo' | 'pessoal' | 'morada' | 'financeiro' | 'notas'
+
+const poloPadraoId = computed(() => props.polos[0]?.id ?? null);
+const graduacaoPadraoId = computed(() => props.graduacoes[0]?.id ?? null);
+
+const form = useForm({
+    nome: '',
+    genero: 'Masculino',
+    data_nascimento: '',
+    num_identificacao: '',
+    nif: '',
+    email: '',
+    telefone: '',
+    encarregado: '',
+    encarregado_parentesco: '',
+    encarregado_email: '',
+    encarregado_telefone: '',
+    morada: '',
+    codigo_postal: '',
+    localidade: 'Leiria',
+    faturacao_diferente: false,
+    faturacao_nome: '',
+    faturacao_nif: '',
+    faturacao_morada: '',
+    faturacao_codigo_postal: '',
+    faturacao_localidade: '',
+    escalao: 'Jovem (7-13)',
+    polo_id: poloPadraoId.value,
+    graduacao_id: graduacaoPadraoId.value,
+    mensalidade_valor: 30,
+    mensalidade_estado: 'Pendente',
+    seguro_estado: 'Pendente',
+    apto_exame: false,
+    notas: '',
+    notas_administrativas: '',
+    notas_tecnicas: '',
+    criar_acesso_email: '',
+    criar_acesso_pass: '',
+});
+
+// Graduação atualmente selecionada (para pré-visualização da cor do cinto)
+const graduacaoSelecionada = computed(() =>
+    props.graduacoes.find((g) => g.id === form.graduacao_id) || null
+);
+
+// Cálculo exato da idade
+const idadeCalculada = computed(() => {
+    if (!form.data_nascimento) return null;
+    const nasc = new Date(form.data_nascimento);
+    if (Number.isNaN(nasc.getTime())) return null;
+    const hoje = new Date();
+    let idade = hoje.getFullYear() - nasc.getFullYear();
+    const m = hoje.getMonth() - nasc.getMonth();
+    if (m < 0 || (m === 0 && hoje.getDate() < nasc.getDate())) {
+        idade--;
+    }
+    return idade >= 0 ? idade : null;
+});
+
+const ehMenor = computed(() => idadeCalculada.value !== null && idadeCalculada.value < 18);
+
+// Sugestão automática de escalão com base na idade
+const escalaoSugerido = computed(() => {
+    if (idadeCalculada.value === null) return null;
+    if (idadeCalculada.value <= 6) return 'Infantil (4-6)';
+    if (idadeCalculada.value <= 13) return 'Jovem (7-13)';
+    return 'Adultos (+14)';
+});
+
+// Definição das abas visíveis consoante permissões e indicadores de erro
+const abas = computed(() => {
+    const lista = [
+        {
+            id: 'desportivo',
+            label: '1. Técnico & Polo',
+            temErro: Boolean(form.errors.polo_id || form.errors.escalao || form.errors.graduacao_id),
+        },
+    ];
+
+    if (props.canAdmin) {
+        lista.push(
+            {
+                id: 'pessoal',
+                label: '2. Identificação',
+                temErro: Boolean(
+                    form.errors.nome ||
+                    form.errors.telefone ||
+                    form.errors.email ||
+                    form.errors.data_nascimento ||
+                    form.errors.nif
+                ),
+            },
+            {
+                id: 'morada',
+                label: '3. Morada & Faturação',
+                temErro: Boolean(form.errors.morada || form.errors.localidade || form.errors.faturacao_nif),
+            },
+            {
+                id: 'financeiro',
+                label: '4. Quotas & Portal',
+                temErro: Boolean(
+                    form.errors.mensalidade_valor ||
+                    form.errors.seguro_estado ||
+                    form.errors.criar_acesso_email ||
+                    form.errors.criar_acesso_pass
+                ),
+            }
+        );
+    }
+
+    lista.push({
+        id: 'notas',
+        label: props.canAdmin ? '5. Notas' : '2. Notas Técnicas',
+        temErro: Boolean(form.errors.notas || form.errors.notas_administrativas || form.errors.notas_tecnicas),
+    });
+
+    return lista;
+});
+
+watch(
+    () => [props.aberto, props.aluno],
+    ([aberto, aluno]) => {
+        if (!aberto) return;
+
+        form.clearErrors();
+        abaAtiva.value = 'desportivo';
+
+        if (aluno) {
+            form.nome = aluno.nome ?? '';
+            form.genero = aluno.genero ?? 'Masculino';
+            form.data_nascimento = aluno.data_nascimento ? String(aluno.data_nascimento).slice(0, 10) : '';
+            form.num_identificacao = aluno.num_identificacao ?? '';
+            form.nif = aluno.nif ?? '';
+            form.email = aluno.email ?? aluno.user?.email ?? '';
+            form.telefone = aluno.telefone ?? '';
+            form.encarregado = aluno.encarregado ?? '';
+            form.encarregado_parentesco = aluno.encarregado_parentesco ?? '';
+            form.encarregado_email = aluno.encarregado_email ?? '';
+            form.encarregado_telefone = aluno.encarregado_telefone ?? '';
+            form.morada = aluno.morada ?? '';
+            form.codigo_postal = aluno.codigo_postal ?? '';
+            form.localidade = aluno.localidade ?? 'Leiria';
+            form.faturacao_diferente = Boolean(aluno.faturacao_diferente);
+            form.faturacao_nome = aluno.faturacao_nome ?? '';
+            form.faturacao_nif = aluno.faturacao_nif ?? '';
+            form.faturacao_morada = aluno.faturacao_morada ?? '';
+            form.faturacao_codigo_postal = aluno.faturacao_codigo_postal ?? '';
+            form.faturacao_localidade = aluno.faturacao_localidade ?? '';
+            form.escalao = aluno.escalao ?? 'Jovem (7-13)';
+            form.polo_id = aluno.polo_id ?? poloPadraoId.value;
+            form.graduacao_id = aluno.graduacao_id ?? graduacaoPadraoId.value;
+            form.mensalidade_valor = Number(aluno.mensalidade_valor ?? 30);
+            form.mensalidade_estado = aluno.mensalidade_estado ?? 'Pendente';
+            form.seguro_estado = aluno.seguro_estado ?? 'Pendente';
+            form.apto_exame = Boolean(aluno.apto_exame);
+            form.notas = aluno.notas ?? '';
+            form.notas_administrativas = aluno.notas_administrativas ?? '';
+            form.notas_tecnicas = aluno.notas_tecnicas ?? '';
+            form.criar_acesso_email = aluno.user?.email ?? '';
+            form.criar_acesso_pass = '';
+        } else {
+            form.reset();
+            form.genero = 'Masculino';
+            form.localidade = 'Leiria';
+            form.escalao = 'Jovem (7-13)';
+            form.polo_id = poloPadraoId.value;
+            form.graduacao_id = graduacaoPadraoId.value;
+            form.mensalidade_valor = 30;
+            form.mensalidade_estado = 'Pendente';
+            form.seguro_estado = 'Pendente';
+            form.apto_exame = false;
+            form.faturacao_diferente = false;
+        }
+    },
+    { immediate: true }
+);
+
+function submeter() {
+    const opcoes = {
+        preserveScroll: true,
+        onSuccess: () => emit('fechar'),
+        onError: () => {
+            // Salta automaticamente para a primeira aba com erro de validação
+            const primeiraComErro = abas.value.find((a) => a.temErro);
+            if (primeiraComErro) abaAtiva.value = primeiraComErro.id;
+        },
+    };
+
+    if (props.aluno?.id) {
+        form.transform((data) => ({ ...data, _method: 'PUT' }))
+            .post(route('alunos.update', props.aluno.id), opcoes);
+    } else {
+        form.post(route('alunos.store'), opcoes);
+    }
+}
+</script>
+
+<template>
+    <div v-if="aberto" @click.self="emit('fechar')"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian/80 backdrop-blur-xs overflow-y-auto">
+        <div class="relative w-full max-w-3xl rounded-2xl bg-white text-obsidian shadow-2xl border border-gray-200 overflow-hidden my-6 flex flex-col max-h-[90vh]">
+            
+            <!-- Cabeçalho -->
+            <div class="px-6 py-4 bg-obsidian text-white flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-3.5">
+                    <!-- Avatar / Iniciais -->
+                    <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center font-display font-bold text-sm text-stoneGold shrink-0">
+                        {{ (form.nome || 'NP').slice(0, 2).toUpperCase() }}
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-[10px] font-bold uppercase tracking-[0.2em] text-stoneGold">
+                                {{ aluno ? 'Editar Ficha de Praticante' : 'Nova Inscrição no Dojo' }}
+                            </span>
+                            <span v-if="idadeCalculada !== null"
+                                class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-semibold text-gray-200">
+                                {{ idadeCalculada }} anos
+                            </span>
+                        </div>
+                        <h3 class="font-display font-bold text-lg text-white leading-tight">
+                            {{ form.nome || 'Novo Praticante' }}
+                        </h3>
+                    </div>
+                </div>
+
+                <button type="button" @click="emit('fechar')"
+                    class="p-2 rounded-xl text-gray-400 hover:text-white hover:bg-white/10 transition cursor-pointer">
+                    ✕
+                </button>
+            </div>
+
+            <!-- Navegação por Separadores (Tabs) -->
+            <div class="px-6 pt-3 bg-gray-50 border-b border-gray-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
+                <button v-for="aba in abas" :key="aba.id" type="button" @click="abaAtiva = aba.id"
+                    :class="abaAtiva === aba.id
+                        ? 'bg-white text-obsidian border-gray-200 border-b-white shadow-2xs'
+                        : 'text-gray-500 hover:text-obsidian border-transparent hover:bg-gray-100/80'"
+                    class="relative px-3.5 py-2.5 rounded-t-xl border text-xs font-display font-bold whitespace-nowrap transition cursor-pointer -mb-px flex items-center gap-2">
+                    <span>{{ aba.label }}</span>
+                    <span v-if="aba.temErro" class="w-2 h-2 rounded-full bg-crimson animate-pulse"></span>
+                </button>
+            </div>
+
+            <!-- Corpo do Formulário -->
+            <form @submit.prevent="submeter" class="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+                
+                <!-- Resumo de Erros Global -->
+                <div v-if="Object.keys(form.errors).length > 0"
+                    class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-crimson text-xs space-y-1">
+                    <p class="font-bold">Existem campos que precisam de atenção:</p>
+                    <ul class="list-disc pl-4 space-y-0.5">
+                        <li v-for="(erro, campo) in form.errors" :key="campo">{{ erro }}</li>
+                    </ul>
+                </div>
+
+                <!-- =========================================================
+                     ABA 1: ENQUADRAMENTO TÉCNICO & LOCAL DE TREINO
+                     ========================================================= -->
+                <div v-show="abaAtiva === 'desportivo'" class="space-y-5">
+                    <!-- Cartão Visual do Cinto Atual -->
+                    <div class="p-4 rounded-2xl bg-offwhite border border-gray-200/90 flex flex-wrap items-center justify-between gap-4">
+                        <div class="flex items-center gap-3.5">
+                            <div class="w-16 h-6 rounded-md border border-gray-300 shadow-xs relative overflow-hidden shrink-0"
+                                :style="{ backgroundColor: graduacaoSelecionada?.cor_hex || '#F8FAFC' }">
+                                <div class="absolute inset-y-0 right-3 w-2 bg-black/15"></div>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400">Graduação Selecionada</span>
+                                <p class="font-display font-bold text-sm text-obsidian">
+                                    {{ graduacaoSelecionada?.nome || 'Por definir' }}
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- Toggle Apto para Exame -->
+                        <label class="flex items-center gap-3 px-3.5 py-2 rounded-xl bg-white border border-gray-200 cursor-pointer select-none">
+                            <input v-model="form.apto_exame" type="checkbox" class="sr-only peer">
+                            <div class="w-9 h-5 bg-gray-200 rounded-full peer peer-checked:bg-emerald-600 relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+                            <span class="font-bold text-obsidian">Apto para Exame</span>
+                        </label>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Local de Treino (Polo) *</label>
+                            <select v-model="form.polo_id" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white focus:border-obsidian focus:outline-none">
+                                <option v-for="p in polos" :key="p.id" :value="p.id">
+                                    {{ p.nome }}
+                                </option>
+                            </select>
+                            <p v-if="form.errors.polo_id" class="text-crimson mt-1 font-semibold">{{ form.errors.polo_id }}</p>
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Escalão *</label>
+                            <select v-model="form.escalao" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white focus:border-obsidian focus:outline-none">
+                                <option value="Infantil (4-6)">Infantil (3-6)</option>
+                                <option value="Jovem (7-13)">Jovem (7-13)</option>
+                                <option value="Adultos (+14)">Adultos (+14)</option>
+                                <option value="Competição">Competição</option>
+                                <option value="Escolas / ATL">Escolas / ATL</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Graduação Atual *</label>
+                            <select v-model="form.graduacao_id" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white focus:border-obsidian focus:outline-none">
+                                <option v-for="g in graduacoes" :key="g.id" :value="g.id">
+                                    {{ g.nome }}
+                                </option>
+                            </select>
+                            <p v-if="form.errors.graduacao_id" class="text-crimson mt-1 font-semibold">{{ form.errors.graduacao_id }}</p>
+                        </div>
+                    </div>
+
+                    <!-- Sugestão inteligente de escalão quando a idade não coincide -->
+                    <div v-if="escalaoSugerido && escalaoSugerido !== form.escalao && form.escalao !== 'Competição' && form.escalao !== 'Escolas / ATL'"
+                        class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-amber-900">
+                        <span>
+                            Com <strong>{{ idadeCalculada }} anos</strong>, o escalão habitual é <strong>{{ escalaoSugerido }}</strong>.
+                        </span>
+                        <button type="button" @click="form.escalao = escalaoSugerido"
+                            class="px-3 py-1 rounded-lg bg-amber-200/80 hover:bg-amber-300 font-bold text-amber-950 transition cursor-pointer shrink-0">
+                            Aplicar
+                        </button>
+                    </div>
+
+                    <!-- Nome e Telemóvel em destaque também na aba 1 ao criar novo atleta -->
+                    <div v-if="!aluno && canAdmin" class="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Nome Completo do Atleta *</label>
+                            <input v-model="form.nome" type="text" required placeholder="Ex: João Silva"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Telemóvel / WhatsApp *</label>
+                            <input v-model="form.telefone" type="text" required placeholder="912 345 678"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- =========================================================
+                     ABA 2: IDENTIFICAÇÃO & ENCARREGADO DE EDUCAÇÃO
+                     ========================================================= -->
+                <div v-if="canAdmin" v-show="abaAtiva === 'pessoal'" class="space-y-5">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div class="sm:col-span-2">
+                            <label class="block font-bold text-gray-700 mb-1.5">Nome Completo *</label>
+                            <input v-model="form.nome" type="text" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Género</label>
+                            <select v-model="form.genero"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white focus:border-obsidian focus:outline-none">
+                                <option value="Masculino">Masculino</option>
+                                <option value="Feminino">Feminino</option>
+                                <option value="Outro">Outro</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Data de Nascimento</label>
+                            <input v-model="form.data_nascimento" type="date"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">CC / Passaporte</label>
+                            <input v-model="form.num_identificacao" type="text"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">NIF</label>
+                            <input v-model="form.nif" type="text" maxlength="9"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Telemóvel / WhatsApp *</label>
+                            <input v-model="form.telefone" type="text" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">E-mail de Contacto</label>
+                            <input v-model="form.email" type="email"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Bloco Encarregado de Educação -->
+                    <div :class="ehMenor ? 'bg-amber-50/60 border-amber-200' : 'bg-gray-50 border-gray-200/80'"
+                        class="space-y-3.5 p-4 rounded-2xl border transition">
+                        <div class="flex items-center justify-between">
+                            <h4 class="font-display font-bold text-xs uppercase tracking-wider text-obsidian">
+                                Encarregado de Educação
+                            </h4>
+                            <span v-if="ehMenor"
+                                class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                Atleta Menor ({{ idadeCalculada }} anos)
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <label class="block font-bold text-gray-700 mb-1">Nome do Encarregado</label>
+                                <input v-model="form.encarregado" type="text"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-700 mb-1">Grau de Parentesco</label>
+                                <input v-model="form.encarregado_parentesco" type="text" placeholder="Mãe, Pai, Tutor..."
+                                    class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-700 mb-1">Telemóvel Encarregado</label>
+                                <input v-model="form.encarregado_telefone" type="text"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                            </div>
+                            <div>
+                                <label class="block font-bold text-gray-700 mb-1">E-mail Encarregado</label>
+                                <input v-model="form.encarregado_email" type="email"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- =========================================================
+                     ABA 3: MORADA & DADOS DE FATURAÇÃO
+                     ========================================================= -->
+                <div v-if="canAdmin" v-show="abaAtiva === 'morada'" class="space-y-5">
+                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                        <div class="sm:col-span-2">
+                            <label class="block font-bold text-gray-700 mb-1.5">Morada Residencial</label>
+                            <input v-model="form.morada" type="text"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Código Postal</label>
+                            <input v-model="form.codigo_postal" type="text" placeholder="2400-000"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Localidade</label>
+                            <input v-model="form.localidade" type="text"
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div class="pt-2 border-t border-gray-100">
+                        <label class="flex items-center justify-between p-3.5 rounded-2xl bg-gray-50 border border-gray-200 cursor-pointer select-none">
+                            <div>
+                                <span class="block font-bold text-obsidian">Dados de Faturação Diferentes</span>
+                                <span class="text-[11px] text-gray-500">Ative caso os recibos devam ser emitidos em nome de outra pessoa ou empresa.</span>
+                            </div>
+                            <input v-model="form.faturacao_diferente" type="checkbox" class="sr-only peer">
+                            <div class="w-10 h-5 bg-gray-300 rounded-full peer peer-checked:bg-crimson relative transition shrink-0 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-5"></div>
+                        </label>
+                    </div>
+
+                    <div v-if="form.faturacao_diferente"
+                        class="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4 rounded-2xl bg-offwhite border border-gray-200">
+                        <div class="sm:col-span-2">
+                            <label class="block font-bold text-gray-700 mb-1">Nome / Entidade Faturação</label>
+                            <input v-model="form.faturacao_nome" type="text"
+                                class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1">NIF Faturação</label>
+                            <input v-model="form.faturacao_nif" type="text" maxlength="9"
+                                class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="block font-bold text-gray-700 mb-1">Morada Faturação</label>
+                            <input v-model="form.faturacao_morada" type="text"
+                                class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1">Cód. Postal / Localidade</label>
+                            <input v-model="form.faturacao_localidade" type="text"
+                                class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- =========================================================
+                     ABA 4: QUOTAS, SEGURO & ACESSO PORTAL
+                     ========================================================= -->
+                <div v-if="canAdmin" v-show="abaAtiva === 'financeiro'" class="space-y-5">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Mensalidade (€) *</label>
+                            <input v-model="form.mensalidade_valor" type="number" step="0.01" min="0" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 font-display font-bold text-sm">
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Estado Mês Atual *</label>
+                            <select v-model="form.mensalidade_estado" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white">
+                                <option value="Pendente">Pendente</option>
+                                <option value="Pago">Pago</option>
+                                <option value="Isento">Isento</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-gray-700 mb-1.5">Seguro FNK-P *</label>
+                            <select v-model="form.seguro_estado" required
+                                class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 bg-white">
+                                <option value="Pendente">Pendente</option>
+                                <option value="Ativo">Ativo</option>
+                                <option value="Por Renovar">Por Renovar</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="p-4 rounded-2xl bg-gray-50 border border-gray-200/80 space-y-3.5">
+                        <div>
+                            <h4 class="font-display font-bold text-xs uppercase tracking-wider text-obsidian">
+                                Credenciais de Acesso ao Portal do Atleta
+                            </h4>
+                            <p class="text-[11px] text-gray-500">
+                                Permite ao praticante ou encarregado consultar presenças, recibos e dados do dojo.
+                            </p>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div v-if="aluno">
+                                <label class="block font-bold text-gray-700 mb-1">E-mail de Login</label>
+                                <input v-model="form.criar_acesso_email" type="email"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                            </div>
+                            <div :class="!aluno ? 'sm:col-span-2' : ''">
+                                <label class="block font-bold text-gray-700 mb-1">
+                                    {{ aluno ? 'Redefinir Palavra-Passe (opcional)' : 'Palavra-Passe Inicial (opcional)' }}
+                                </label>
+                                <input v-model="form.criar_acesso_pass" type="text"
+                                    placeholder="Mín. 8 caracteres (padrão automático: KasteloKarate)"
+                                    class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- =========================================================
+                     ABA 5: OBSERVAÇÕES & NOTAS
+                     ========================================================= -->
+                <div v-show="abaAtiva === 'notas'" class="space-y-4">
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1.5">
+                            Notas Públicas <span class="text-gray-400 font-normal">(visíveis na área do atleta)</span>
+                        </label>
+                        <textarea v-model="form.notas" rows="2" placeholder="Observações gerais, recomendações de treino..."
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none"></textarea>
+                    </div>
+
+                    <div v-if="canAdmin">
+                        <label class="block font-bold text-gray-700 mb-1.5">
+                            Notas Administrativas <span class="text-amber-700 font-normal">(privadas — secretaria)</span>
+                        </label>
+                        <textarea v-model="form.notas_administrativas" rows="2" placeholder="Acordos de pagamento, documentação pendente..."
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none"></textarea>
+                    </div>
+
+                    <div v-if="canTech">
+                        <label class="block font-bold text-gray-700 mb-1.5">
+                            Notas Técnicas <span class="text-crimson font-normal">(privadas — equipa técnica)</span>
+                        </label>
+                        <textarea v-model="form.notas_tecnicas" rows="2" placeholder="Evolução em Kata/Kumite, objetivos para exame..."
+                            class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 focus:border-obsidian focus:outline-none"></textarea>
+                    </div>
+                </div>
+            </form>
+
+            <!-- Rodapé Fixo -->
+            <div class="px-6 py-4 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-3 shrink-0">
+                <span class="text-[11px] text-gray-400 hidden sm:inline">
+                    * Campos obrigatórios
+                </span>
+                <div class="flex items-center gap-3 ml-auto">
+                    <button type="button" @click="emit('fechar')"
+                        class="px-4 py-2 rounded-xl border border-gray-300 bg-white font-bold text-xs text-gray-600 hover:text-obsidian transition cursor-pointer">
+                        Cancelar
+                    </button>
+                    <button type="button" @click="submeter" :disabled="form.processing"
+                        class="px-5 py-2.5 rounded-xl bg-crimson hover:bg-crimson-hover text-white font-display font-bold text-xs shadow-xs transition cursor-pointer">
+                        {{ form.processing ? 'A guardar...' : (aluno ? 'Guardar Alterações' : 'Inscrever Praticante') }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>

@@ -1,0 +1,10 @@
+@import './kastelo.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.bg-arch-grid {
+    background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+    background-size: 28px 28px;
+}

@@ -1,0 +1,90 @@
+<?php
+
+use App\Http\Controllers\AlunoController;
+use App\Http\Controllers\DojoController;
+use App\Http\Controllers\FinanceiroController;
+use App\Http\Controllers\PerfilController;
+use App\Http\Controllers\PoloController;
+use App\Http\Controllers\TreinoController;
+use App\Http\Controllers\WhatsappController;
+use App\Http\Controllers\GraduacaoController;
+use App\Models\Polo;
+use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+
+Route::get('/', function () {
+    return Inertia::render('Home', [
+        'polos' => Polo::where('ativo', true)->orderBy('ordem')->orderBy('nome')->get(),
+    ]);
+})->name('home');
+
+
+Route::middleware(['auth', 'verified'])->group(function () {
+
+    // =====================================================================
+    // 1. TODOS OS UTILIZADORES AUTENTICADOS (Diretor, Treinador, Admin, Aluno)
+    // =====================================================================
+    Route::get('/dashboard', [DojoController::class, 'index'])->name('dashboard');
+    Route::match(['post', 'patch'], '/meu-perfil', [PerfilController::class, 'updateMeuPerfil'])->name('meu-perfil.update');
+    Route::put('/minha-password', [PerfilController::class, 'updateMinhaPassword'])->name('minha-password.update');
+    Route::get('/pagamentos/{pagamento}/recibo', [FinanceiroController::class, 'downloadReciboPdf'])->name('pagamentos.recibo.download');
+
+    // =====================================================================
+    // 2. EQUIPA TÉCNICA + DIRETOR + ADMIN (Edição da ficha do atleta)
+    // =====================================================================
+    Route::middleware('role:diretor,administrativo,treinador')->group(function () {
+        Route::put('/alunos/{aluno}', [AlunoController::class, 'update'])->name('alunos.update');
+    });
+
+    // =====================================================================
+    // 3. ÁREA TÉCNICA (Diretor & Treinador)
+    // =====================================================================
+    Route::middleware('role:diretor,treinador')->group(function () {
+        Route::post('/presencas', [TreinoController::class, 'savePresencas'])->name('presencas.save');
+        // Route::post('/presencas', [TreinoController::class, 'savePresencas'])->name('presencas.store');
+        Route::patch('/sessoes-treino/{sessao}', [TreinoController::class, 'updateSessao'])->name('sessoes.update');
+        Route::post('/planos', [TreinoController::class, 'storePlano'])->name('planos.store');
+        Route::post('/planos/{plano}/duplicar', [TreinoController::class, 'duplicarPlano'])->name('planos.duplicar');
+        Route::delete('/planos/{plano}', [TreinoController::class, 'destroyPlano'])->name('planos.destroy');
+    });
+    // =====================================================================
+    // 4. CRM, SECRETARIA & FINANCEIRO (Diretor & Administrativo)
+    // =====================================================================
+    Route::middleware('role:diretor,administrativo')->group(function () {
+        // Exportação & Gestão de Praticantes / Leads
+        Route::get('/alunos/export', [DojoController::class, 'exportCsv'])->name('alunos.export');
+        Route::post('/alunos', [AlunoController::class, 'store'])->name('alunos.store');
+        Route::patch('/alunos/{aluno}/desativar', [AlunoController::class, 'destroy'])->name('alunos.destroy');
+        Route::patch('/alunos/{aluno}/reativar', [AlunoController::class, 'reativar'])->name('alunos.reativar');
+        Route::post('/pedidos/{pedido}/converter', [AlunoController::class, 'converterPedido'])->name('pedidos.converter');
+        Route::patch('/pedidos/{pedido}/arquivar', [AlunoController::class, 'arquivarPedido'])->name('pedidos.arquivar');
+        Route::post('/graduacoes', [GraduacaoController::class, 'store'])->name('graduacoes.store');
+        Route::put('/graduacoes/{graduacao}', [GraduacaoController::class, 'update'])->name('graduacoes.update');
+
+        // Cobranças, Isenções & Upload de Recibos
+        Route::patch('/alunos/{aluno}/mensalidade', [FinanceiroController::class, 'toggleMensalidade'])->name('alunos.mensalidade');
+        Route::patch('/alunos/{aluno}/isentar-mes', [FinanceiroController::class, 'isentarMes'])->name('alunos.isentar-mes');
+        Route::post('/pagamentos/{pagamento}/recibo', [FinanceiroController::class, 'uploadReciboPdf'])->name('pagamentos.recibo.upload');
+
+        // Locais de Treino (Criar & Editar)
+        Route::post('/polos', [PoloController::class, 'store'])->name('polos.store');
+        Route::put('/polos/{polo}', [PoloController::class, 'update'])->name('polos.update');
+
+        // Grupos WhatsApp
+        Route::post('/whatsapp/sincronizar', [WhatsappController::class, 'sincronizar'])->name('whatsapp.sincronizar');
+        Route::patch('/whatsapp/grupos/{grupo}/toggle', [WhatsappController::class, 'toggle'])->name('whatsapp.grupos.toggle');
+        Route::get('/whatsapp/grupos/{grupo}/participantes', [WhatsappController::class, 'listarParticipantes'])->name('whatsapp.grupos.participantes');
+        Route::post('/whatsapp/grupos/{grupo}/participante', [WhatsappController::class, 'gerirParticipante'])->name('whatsapp.grupos.gerir-participante');
+        Route::post('/whatsapp/grupos/{grupo}/mensagem', [WhatsappController::class, 'enviarMensagem'])->name('whatsapp.grupos.mensagem');
+    });
+
+    // =====================================================================
+    // 5. EXCLUSIVO DIRETOR (Ações destrutivas estruturais)
+    // =====================================================================
+    Route::middleware('role:diretor')->group(function () {
+        Route::delete('/polos/{polo}', [PoloController::class, 'destroy'])->name('polos.destroy');
+        Route::delete('/graduacoes/{graduacao}', [GraduacaoController::class, 'destroy'])->name('graduacoes.destroy');
+    });
+});
+
+require __DIR__ . '/auth.php';

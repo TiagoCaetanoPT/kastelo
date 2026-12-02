@@ -1,0 +1,184 @@
+<?php
+
+namespace App\Models;
+
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Aluno extends Model
+{
+    protected $fillable = [
+        'user_id',
+        'nome',
+        'genero',
+        'data_nascimento',
+        'num_identificacao',
+        'nif',
+        'email',
+        'telefone',
+        'encarregado',
+        'encarregado_parentesco',
+        'encarregado_email',
+        'encarregado_telefone',
+        'morada',
+        'codigo_postal',
+        'localidade',
+        'faturacao_diferente',
+        'faturacao_nome',
+        'faturacao_nif',
+        'faturacao_morada',
+        'faturacao_codigo_postal',
+        'faturacao_localidade',
+        'escalao',
+        'polo_id',
+        'graduacao_id',
+        'mensalidade_valor',
+        'data_inicio_cobranca',
+        'isento_mensalidade',
+        'seguro_estado',
+        'apto_exame',
+        'notas',
+        'notas_tecnicas',
+        'notas_administrativas',
+        'ativo',
+        'polo_id',
+    ];
+
+    protected $casts = [
+        'apto_exame' => 'boolean',
+        'ativo' => 'boolean',
+        'faturacao_diferente' => 'boolean',
+        'isento_mensalidade' => 'boolean',
+        'mensalidade_valor' => 'decimal:2',
+        'data_inicio_cobranca' => 'date',
+    ];
+
+    protected $appends = [
+        'mensalidade_estado',
+        'meses_em_atraso',
+        'divida_acumulada',
+        'proximo_mes_pendente',
+        'meses_pendentes',
+        'mensalidade_estado',
+        'polo',
+        'graduacao',
+    ];
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function presencas(): HasMany
+    {
+        return $this->hasMany(Presenca::class)->orderByDesc('data_treino');
+    }
+
+    public function pagamentos(): HasMany
+    {
+        return $this->hasMany(PagamentoMensal::class)->orderByDesc('ano')->orderByDesc('mes');
+    }
+
+    /**
+     * Devolve a lista de meses (YYYY-MM) em falta desde data_inicio_cobranca até hoje.
+     */
+    public function obterMesesPendentes(): array
+    {
+        if (!$this->ativo || $this->isento_mensalidade) {
+            return [];
+        }
+
+        $inicio = ($this->data_inicio_cobranca ?? $this->created_at ?? now())->copy()->startOfMonth();
+        $fim = now()->startOfMonth();
+
+        if ($inicio->gt($fim)) {
+            return [];
+        }
+
+        // Mapa de meses já regularizados (Pago ou Isento) ['2026-10' => true, ...]
+        $regularizados = $this->relationLoaded('pagamentos')
+            ? $this->pagamentos->whereIn('estado', ['Pago', 'Isento'])
+            : $this->pagamentos()->whereIn('estado', ['Pago', 'Isento'])->get();
+
+        $chavesRegularizadas = [];
+        foreach ($regularizados as $p) {
+            $chavesRegularizadas[sprintf('%04d-%02d', $p->ano, $p->mes)] = true;
+        }
+
+        $pendentes = [];
+        $cursor = $inicio->copy();
+        while ($cursor->lte($fim)) {
+            $chave = $cursor->format('Y-m');
+            if (!isset($chavesRegularizadas[$chave])) {
+                $pendentes[] = [
+                    'ano' => (int) $cursor->year,
+                    'mes' => (int) $cursor->month,
+                    'label' => $cursor->format('m/Y'),
+                ];
+            }
+            $cursor->addMonth();
+        }
+
+        return $pendentes;
+    }
+
+    protected function mesesEmAtraso(): Attribute
+    {
+        return Attribute::get(fn() => count($this->obterMesesPendentes()));
+    }
+
+    protected function dividaAcumulada(): Attribute
+    {
+        return Attribute::get(function () {
+            $qtd = count($this->obterMesesPendentes());
+            return round($qtd * (float) $this->mensalidade_valor, 2);
+        });
+    }
+
+    protected function proximoMesPendente(): Attribute
+    {
+        return Attribute::get(function () {
+            $pendentes = $this->obterMesesPendentes();
+            return $pendentes[0] ?? null; // O mês mais antigo por liquidar
+        });
+    }
+
+    protected function mensalidadeEstado(): Attribute
+    {
+        return Attribute::get(function () {
+            if ($this->isento_mensalidade) {
+                return 'Isento';
+            }
+
+            return count($this->obterMesesPendentes()) > 0 ? 'Pendente' : 'Pago';
+        });
+    }
+
+    protected function mesesPendentes(): Attribute
+    {
+        return Attribute::get(fn() => $this->obterMesesPendentes());
+    }
+
+    public function poloRelacao()
+    {
+        return $this->belongsTo(Polo::class, 'polo_id');
+    }
+
+    public function getPoloAttribute(): string
+    {
+        return $this->poloRelacao?->nome ?? 'Sem Polo';
+    }
+
+    public function graduacaoRelacao()
+    {
+        return $this->belongsTo(Graduacao::class, 'graduacao_id');
+    }
+
+    public function getGraduacaoAttribute(): string
+    {
+        return $this->graduacaoRelacao?->nome ?? 'Branco (10.º Kyu)';
+    }
+}

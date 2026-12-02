@@ -1,0 +1,202 @@
+<script setup>
+import { computed } from 'vue';
+import { useCrmMenuCustomization } from '@/Composables/useCrmMenuCustomization';
+
+const props = defineProps({
+    secaoAtiva: { type: String, required: true },
+    kpis: { type: Object, required: true },
+    polosCount: { type: Number, default: 0 },
+    graduacoesCount: { type: Number, default: 0 },
+    canTech: { type: Boolean, default: false },
+    userId: { type: [Number, String, null], default: null },
+    role: { type: String, default: 'admin' },
+});
+
+const emit = defineEmits(['mudar-secao', 'novo-aluno', 'ir-operacional']);
+
+const {
+    modoPersonalizar,
+    itensOrdenados,
+    itensFixadosTopo,
+    itensRestantes,
+    moverItem,
+    alternarFixadoTopo,
+    reporPadrao,
+} = useCrmMenuCustomization(props.userId, props.role);
+
+function badgeValor(item) {
+    if (item.badgeType === 'leads') return props.kpis.totalLeads > 0 ? props.kpis.totalLeads : null;
+    if (item.badgeType === 'ativos') return props.kpis.totalAtivos;
+    if (item.badgeType === 'pendentes') return props.kpis.pendentesCount > 0 ? props.kpis.pendentesCount : null;
+    if (item.badgeType === 'inativos') return props.kpis.totalInativos;
+    if (item.badgeType === 'polos') return props.polosCount;
+    if (item.badgeType === 'graduacoes') return props.graduacoesCount;
+    return null;
+}
+
+function badgeClasses(item) {
+    if (item.badgeType === 'leads') return 'bg-crimson text-white';
+    if (item.badgeType === 'pendentes') return 'bg-amber-100 text-amber-800';
+    if (item.badgeType === 'ativos') return 'bg-gray-200 text-obsidian';
+    return 'text-gray-400';
+}
+
+const totalItens = computed(() => itensOrdenados.value.length);
+</script>
+
+<template>
+    <aside class="lg:w-64 shrink-0 space-y-4">
+        <div class="bg-white rounded-2xl border border-gray-200 p-3 shadow-2xs space-y-2">
+            <div class="px-3 pt-1 pb-1 flex items-center justify-between gap-2">
+                <p class="text-[10px] font-display font-bold uppercase tracking-wider text-gray-400">
+                    Módulos CRM
+                </p>
+                <button
+                    type="button"
+                    @click="modoPersonalizar = !modoPersonalizar"
+                    :class="modoPersonalizar
+                        ? 'bg-crimson text-white'
+                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-obsidian'"
+                    class="px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer"
+                >
+                    {{ modoPersonalizar ? 'Concluir' : 'Personalizar' }}
+                </button>
+            </div>
+
+            <!-- Barra de ajuda quando em modo personalização -->
+            <div
+                v-if="modoPersonalizar"
+                class="mx-1 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-2"
+            >
+                <p class="leading-snug">
+                    Use <strong>↑ / ↓</strong> para subir ao topo ou <strong>★</strong> para fixar nos mais usados.
+                </p>
+                <button
+                    type="button"
+                    @click="reporPadrao"
+                    class="w-full py-1 px-2 rounded-lg bg-white border border-amber-300 text-[10px] font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer"
+                >
+                    Repor ordem padrão
+                </button>
+            </div>
+
+            <!-- Modo Normal: Mais Usados / Fixados no Topo + Restantes -->
+            <template v-if="!modoPersonalizar">
+                <div v-if="itensFixadosTopo.length" class="space-y-1 pb-2 border-b border-gray-100">
+                    <p class="px-3 text-[10px] font-bold uppercase tracking-wider text-stoneGold">
+                        ★ Mais usados
+                    </p>
+                    <button
+                        v-for="item in itensFixadosTopo"
+                        :key="`top-${item.id}`"
+                        type="button"
+                        @click="emit('mudar-secao', item.id)"
+                        :class="secaoAtiva === item.id ? 'bg-obsidian text-white' : 'text-gray-700 hover:bg-gray-100'"
+                        class="w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer"
+                    >
+                        <span class="truncate">{{ item.label }}</span>
+                        <span
+                            v-if="badgeValor(item) !== null"
+                            :class="secaoAtiva === item.id ? 'bg-white/15 text-white' : badgeClasses(item)"
+                            class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0"
+                        >
+                            {{ badgeValor(item) }}
+                        </span>
+                    </button>
+                </div>
+
+                <div class="space-y-1">
+                    <button
+                        v-for="item in itensRestantes"
+                        :key="item.id"
+                        type="button"
+                        @click="emit('mudar-secao', item.id)"
+                        :class="secaoAtiva === item.id ? 'bg-obsidian text-white' : 'text-gray-700 hover:bg-gray-100'"
+                        class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer"
+                    >
+                        <span class="truncate">{{ item.label }}</span>
+                        <span
+                            v-if="badgeValor(item) !== null"
+                            :class="secaoAtiva === item.id ? 'bg-white/15 text-white' : badgeClasses(item)"
+                            class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0"
+                        >
+                            {{ badgeValor(item) }}
+                        </span>
+                    </button>
+                </div>
+            </template>
+
+            <!-- Modo Personalização: Reordenar e Fixar no Topo -->
+            <div v-else class="space-y-1">
+                <div
+                    v-for="(item, idx) in itensOrdenados"
+                    :key="`edit-${item.id}`"
+                    class="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-gray-50 border border-gray-200/80 text-xs"
+                >
+                    <button
+                        type="button"
+                        @click="alternarFixadoTopo(item.id)"
+                        :title="itensFixadosTopo.some(f => f.id === item.id) ? 'Remover dos mais usados' : 'Fixar nos mais usados no topo'"
+                        :class="itensFixadosTopo.some(f => f.id === item.id)
+                            ? 'text-amber-500 font-bold'
+                            : 'text-gray-300 hover:text-amber-400'"
+                        class="text-sm leading-none cursor-pointer shrink-0"
+                    >
+                        ★
+                    </button>
+
+                    <span class="font-bold text-obsidian truncate flex-1">{{ item.label }}</span>
+
+                    <div class="flex items-center gap-0.5 shrink-0">
+                        <button
+                            type="button"
+                            :disabled="idx === 0"
+                            @click="moverItem(item.id, 'up')"
+                            title="Subir no menu"
+                            class="w-6 h-6 rounded-md bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 disabled:opacity-30 text-[11px] font-bold cursor-pointer"
+                        >
+                            ↑
+                        </button>
+                        <button
+                            type="button"
+                            :disabled="idx === totalItens - 1"
+                            @click="moverItem(item.id, 'down')"
+                            title="Descer no menu"
+                            class="w-6 h-6 rounded-md bg-white border border-gray-200 text-gray-700 hover:bg-gray-100 disabled:opacity-30 text-[11px] font-bold cursor-pointer"
+                        >
+                            ↓
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Atalhos de Ação Rápida -->
+        <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-2xs space-y-2.5">
+            <p class="text-[10px] font-display font-bold uppercase tracking-wider text-gray-400">
+                Ações Rápidas
+            </p>
+            <button
+                type="button"
+                @click="emit('novo-aluno')"
+                class="w-full py-2.5 px-3 rounded-xl bg-crimson hover:bg-crimson-hover text-white font-display font-bold text-xs shadow-2xs transition cursor-pointer"
+            >
+                + Nova Inscrição
+            </button>
+            <a
+                :href="route('alunos.export')"
+                class="block w-full text-center py-2 px-3 rounded-xl border border-gray-300 hover:bg-gray-50 text-obsidian font-bold text-xs transition"
+            >
+                Exportar Base CSV
+            </a>
+            <button
+                v-if="canTech"
+                type="button"
+                @click="emit('ir-operacional')"
+                class="w-full py-2 px-3 rounded-xl bg-stoneGold/20 hover:bg-stoneGold/30 text-obsidian font-bold text-xs transition cursor-pointer"
+            >
+                Ir para Folha de Chamada →
+            </button>
+        </div>
+    </aside>
+</template>

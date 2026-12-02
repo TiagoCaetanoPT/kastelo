@@ -1,0 +1,47 @@
+/* =========================================================================
+   K'ASTELO - KARATÉ LEIRIA | ESTILOS PERSONALIZADOS
+   ========================================================================= */
+
+body {
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+}
+
+.hanko-seal {
+    box-shadow: 0 0 0 1px rgba(200, 30, 30, 0.4), inset 0 0 12px rgba(200, 30, 30, 0.15);
+}
+
+/* Transição suave para acordeão FAQ */
+.faq-content {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.3s ease-out;
+}
+
+.faq-item[data-open="true"] .faq-content {
+    grid-template-rows: 1fr;
+}
+
+.faq-inner {
+    overflow: hidden;
+}
+
+.faq-item[data-open="true"] .faq-icon {
+    transform: rotate(45deg);
+}
+
+/* Animação discreta de entrada */
+@keyframes fadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.animate-fade-up {
+    animation: fadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class PagamentoMensal extends Model
+{
+    protected $table = 'pagamentos_mensais';
+
+    protected $fillable = [
+        'aluno_id',
+        'mes',
+        'ano',
+        'valor',
+        'estado',
+        'metodo_pagamento',
+        'numero_recibo',
+        'recibo_pdf_path',
+        'moloni_document_id',
+        'pago_em',
+        'registado_por',
+        'observacoes',
+    ];
+
+    protected $casts = [
+        'valor'   => 'decimal:2',
+        'pago_em' => 'datetime',
+    ];
+
+    protected $appends = ['tem_recibo'];
+
+    protected function temRecibo(): Attribute
+    {
+        return Attribute::get(fn () => ! empty($this->recibo_pdf_path));
+    }
+
+    public function aluno(): BelongsTo
+    {
+        return $this->belongsTo(Aluno::class);
+    }
+
+    public function registadoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'registado_por');
+    }
+}

@@ -1,0 +1,12 @@
+<FilesMatch "^\.env|composer\.(json|lock)|package(-lock)?\.json|artisan$">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Se o pedido ainda não apontar para /public, encaminha internamente
+    RewriteCond %{REQUEST_URI} !/public
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
