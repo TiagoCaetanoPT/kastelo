@@ -81,8 +81,10 @@ const alunoDrawer = computed(() => {
             </div>
         </div>
 
-        <CrmAlunoDrawer :aluno="alunoDrawer" :can-admin="['diretor', 'administrativo'].includes(role)"
-            :can-tech="canTech" :polos="polos" :graduacoes="graduacoes" @fechar="alunoSelecionadoId = null"
+        
+        <CrmAlunoDrawer v-if="alunoSelecionadoId" :aluno="alunoDrawer"
+            :can-admin="['diretor', 'administrativo'].includes(role)" :can-tech="canTech" :polos="polos"
+            :graduacoes="graduacoes" @fechar="alunoSelecionadoId = null"
             @editar="(al) => { alunoSelecionadoId = null; $emit('editar-aluno', al); }" />
     </div>
 </template>

@@ -3,21 +3,21 @@
 use App\Http\Controllers\AlunoController;
 use App\Http\Controllers\DojoController;
 use App\Http\Controllers\FinanceiroController;
+use App\Http\Controllers\GraduacaoController;
 use App\Http\Controllers\PerfilController;
 use App\Http\Controllers\PoloController;
+use App\Http\Controllers\PublicoController;
 use App\Http\Controllers\TreinoController;
 use App\Http\Controllers\WhatsappController;
-use App\Http\Controllers\GraduacaoController;
-use App\Models\Polo;
 use Illuminate\Support\Facades\Route;
-use Inertia\Inertia;
 
-Route::get('/', function () {
-    return Inertia::render('Home', [
-        'polos' => Polo::where('ativo', true)->orderBy('ordem')->orderBy('nome')->get(),
-    ]);
-})->name('home');
-
+// =========================================================================
+// 0. ROTAS PÚBLICAS (Portal Institucional & Aula Experimental)
+// =========================================================================
+Route::get('/', [PublicoController::class, 'home'])->name('home');
+Route::post('/aula-experimental', [PublicoController::class, 'storeAulaExperimental'])
+    ->middleware('throttle:10,1') // Permite no máximo 10 pedidos por 1 minuto
+    ->name('aula-experimental.store');
 
 Route::middleware(['auth', 'verified'])->group(function () {
 
@@ -41,12 +41,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // =====================================================================
     Route::middleware('role:diretor,treinador')->group(function () {
         Route::post('/presencas', [TreinoController::class, 'savePresencas'])->name('presencas.save');
-        // Route::post('/presencas', [TreinoController::class, 'savePresencas'])->name('presencas.store');
         Route::patch('/sessoes-treino/{sessao}', [TreinoController::class, 'updateSessao'])->name('sessoes.update');
         Route::post('/planos', [TreinoController::class, 'storePlano'])->name('planos.store');
         Route::post('/planos/{plano}/duplicar', [TreinoController::class, 'duplicarPlano'])->name('planos.duplicar');
         Route::delete('/planos/{plano}', [TreinoController::class, 'destroyPlano'])->name('planos.destroy');
     });
+
     // =====================================================================
     // 4. CRM, SECRETARIA & FINANCEIRO (Diretor & Administrativo)
     // =====================================================================

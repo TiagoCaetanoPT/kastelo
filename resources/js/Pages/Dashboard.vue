@@ -36,8 +36,13 @@ const props = defineProps({
 const page = usePage();
 const { toast } = useToast();
 
-const canTech = computed(() => props.role === 'diretor' || props.role === 'treinador');
-const canAdmin = computed(() => props.role === 'diretor' || props.role === 'administrativo');
+const roleNormalizado = computed(() => {
+    const raw = String(props.role || page.props.auth?.user?.role || '').trim().toLowerCase();
+    return raw;
+});
+
+const canTech = computed(() => roleNormalizado.value === 'diretor' || roleNormalizado.value === 'treinador');
+const canAdmin = computed(() => roleNormalizado.value === 'diretor' || roleNormalizado.value === 'administrativo');
 const utilizadorAtual = computed(() => props.utilizador || page.props.auth?.user || {});
 
 // Recupera o último modo do diretor guardado na sessão (ou 'crm' por defeito)
@@ -47,14 +52,14 @@ watch(modoDiretor, (novoModo) => {
 });
 
 const roleLabel = computed(() => {
-    if (props.role === 'diretor') return 'Direção Geral & Técnica';
-    if (props.role === 'treinador') return 'Área Técnica • Treinador';
-    if (props.role === 'administrativo') return 'Secretaria & Gestão Administrativa';
+    if (roleNormalizado.value === 'diretor') return 'Direção Geral & Técnica';
+    if (roleNormalizado.value === 'treinador') return 'Área Técnica • Treinador';
+    if (roleNormalizado.value === 'administrativo') return 'Secretaria & Gestão Administrativa';
     return 'Portal do Praticante';
 });
 
 // Recupera o último separador técnico guardado na sessão
-const tabPadrao = props.role === 'administrativo' ? 'alunos' : 'chamada';
+const tabPadrao = roleNormalizado.value === 'administrativo' ? 'alunos' : 'chamada';
 const activeTab = ref(sessionStorage.getItem('kastelo_active_tab') || tabPadrao);
 watch(activeTab, (novaTab) => {
     sessionStorage.setItem('kastelo_active_tab', novaTab);
@@ -122,7 +127,7 @@ const kpis = computed(() => {
 
     <div class="min-h-screen bg-offwhite text-obsidian font-sans antialiased">
         <DojoHeader
-            :role="role"
+            :role="roleNormalizado"
             :role-label="roleLabel"
             :user-name="utilizadorAtual.name"
             :can-admin="canAdmin"
@@ -131,7 +136,7 @@ const kpis = computed(() => {
         />
 
         <!-- BARRA DE ALTERNÂNCIA EXCLUSIVA PARA O DIRETOR -->
-        <div v-if="role === 'diretor' && !verMinhaConta" class="bg-gray-100 border-b border-gray-200 px-4 sm:px-6 py-2">
+        <div v-if="roleNormalizado === 'diretor' && !verMinhaConta" class="bg-gray-100 border-b border-gray-200 px-4 sm:px-6 py-2">
             <div class="max-w-7xl mx-auto flex items-center justify-between">
                 <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
                     Modo de Visualização:
@@ -160,7 +165,7 @@ const kpis = computed(() => {
         <!-- VISTA 0: A MINHA CONTA -->
         <MinhaContaView
             v-if="verMinhaConta"
-            :role="role"
+            :role="roleNormalizado"
             :utilizador="utilizadorAtual"
             :meu-perfil="meuPerfil"
             @fechar="verMinhaConta = false"
@@ -168,14 +173,14 @@ const kpis = computed(() => {
 
         <!-- VISTA 1: PORTAL DO ALUNO -->
         <AlunoPortalView
-            v-else-if="role === 'aluno'"
+            v-else-if="roleNormalizado === 'aluno'"
             :meu-perfil="meuPerfil"
         />
 
         <!-- VISTA 2A: CRM & SECRETARIA (Diretor em modo CRM e Administrativo) -->
         <CrmDashboardView
             v-else-if="canAdmin && modoDiretor === 'crm'"
-            :role="role"
+            :role="roleNormalizado"
             :alunos="alunos"
             :alunos-inativos="alunosInativos"
             :pedidos="pedidos"
@@ -191,7 +196,7 @@ const kpis = computed(() => {
         <!-- VISTA 2B: OPERAÇÃO TÉCNICA (Treinador & Diretor em modo Treinos/Presenças) -->
         <main v-else class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
             <KpiStatsGrid
-                :role="role"
+                :role="roleNormalizado"
                 :can-tech="canTech"
                 :can-admin="canAdmin"
                 :kpis="kpis"
@@ -286,7 +291,7 @@ const kpis = computed(() => {
             <!-- ALUNOS -->
             <AlunosTab
                 v-else-if="activeTab === 'alunos'"
-                :role="role"
+                :role="roleNormalizado"
                 :can-admin="canAdmin"
                 :alunos="alunos"
                 :alunos-inativos="alunosInativos"

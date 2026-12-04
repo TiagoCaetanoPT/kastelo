@@ -32,9 +32,9 @@ const programsData = {
     },
     jovem: {
         badge: 'Dos 7 aos 13 anos',
-        title: 'Karaté Jovem — Fundamentos Shotokan/JKA & Caráter',
+        title: 'Karaté Jovem — Fundamentos do Karaté & Caráter',
         subtitle: 'Consolidação técnica, superação pessoal e espírito de equipa durante a idade escolar.',
-        description: 'Programa estruturado segundo o currículo técnico Shotokan & JKA. Os jovens praticantes evoluem progressivamente nas graduações (cintos), dominando sequências de Kihon, Kata e exercícios controlados de Kumite, refletindo maior concentração e resiliência no rendimento escolar.',
+        description: 'Programa estruturado segundo o currículo técnico. Os jovens praticantes evoluem progressivamente nas graduações (cintos), dominando sequências de Kihon, Kata e exercícios controlados de Kumite, refletindo maior concentração e resiliência no rendimento escolar.',
         objectives: [
             'Domínio progressivo de Kihon, Kata e Kumite controlado',
             'Progressão oficial de cintos',
@@ -48,7 +48,7 @@ const programsData = {
         badge: 'A partir dos 14 anos',
         title: 'Adultos & Manutenção — Condição Física & Defesa Pessoal',
         subtitle: 'Treino completo de corpo e mente para iniciantes ou praticantes graduados.',
-        description: 'Ideal para quem procura uma atividade física exigente, técnica e libertadora do stress diário. As sessões combinam mobilidade articular, condicionamento cardiovascular, técnica tradicional Shotokan/JKA e aplicações práticas de defesa pessoal, respeitando a condição física inicial de cada aluno.',
+        description: 'Ideal para quem procura uma atividade física exigente, técnica e libertadora do stress diário. As sessões combinam mobilidade articular, condicionamento cardiovascular, técnica tradicional e aplicações práticas de defesa pessoal, respeitando a condição física inicial de cada aluno.',
         objectives: [
             'Melhoria da força funcional, flexibilidade e resistência',
             'Técnicas eficazes de defesa pessoal e controlo de distância',
@@ -214,7 +214,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
 </script>
 
 <template>
-    <Head title="K'astelo - Karaté Leiria | Escola de Karaté Shotokan" />
+    <Head title="K'astelo - Karaté Leiria" />
 
     <div class="bg-offwhite text-obsidian selection:bg-crimson selection:text-white overflow-x-hidden">
         <!-- 1. STICKY MINIMALIST HEADER -->
@@ -308,7 +308,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
                         </h1>
 
                         <p class="text-base sm:text-lg text-gray-300 max-w-2xl leading-relaxed">
-                            Formação desportiva e marcial de excelência em Leiria, enraizada na tradição <strong class="text-white font-semibold">Shotokan & JKA</strong> e sustentada pela ciência do desporto moderna. Treino estruturado para crianças, jovens, adultos e atletas de competição com enquadramento oficial <strong class="text-white font-semibold">FNK-P e ANAM</strong>.
+                            Escola de Karaté Shotokan em Leiria que respeita a tradição, mas aposta numa visão moderna de treino. Acompanhamos crianças, jovens, adultos e atletas de competição, com filiação oficial na <strong class="text-white font-semibold">FNK-P e ANAM</strong>.
                         </p>
 
                         <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2">
@@ -411,7 +411,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
                         Enraizada em Leiria. Comprometida com a excelência técnica e humana.
                     </h2>
                     <p class="text-gray-600 text-base sm:text-lg mt-4 leading-relaxed">
-                        A <strong class="text-obsidian">K'astelo - Karaté Leiria</strong> nasce com uma visão clara: elevar o ensino do Karaté na região de Leiria através de uma metodologia rigorosa, pedagógica e estruturada. Inspirada na solidez histórica do Castelo de Leiria e nos princípios eternos do <em>Dojo Kun</em>, a escola une a autenticidade do Karaté Shotokan e da linhagem JKA ao treino desportivo contemporâneo.
+                        A <strong class="text-obsidian">K'astelo - Karaté Leiria</strong> tem um objetivo simples e claro: elevar a qualidade do ensino do Karaté em Leiria com método, proximidade e exigência. Com base no Karaté Shotokan, nos valores do <em>Dojo Kun</em> e numa abordagem moderna de treino, acompanhamos crianças, jovens, adultos e atletas de competição.
                     </p>
                 </div>
 
@@ -463,7 +463,12 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
                                 </div>
                                 <div class="mt-6 flex items-center gap-4">
                                     <div class="w-16 h-16 rounded-2xl bg-slateCard border border-white/15 flex items-center justify-center shrink-0">
-                                        <span class="font-display font-bold text-2xl text-white tracking-wider">TC</span>
+                                        <!-- <span class="font-display font-bold text-2xl text-white tracking-wider">TC</span> -->
+                                        <img
+                                            src="assets/img/tiago-caetano.webp"
+                                            alt="Tiago Caetano — Treinador & Fundador"
+                                            class="w-full h-full object-cover object-top rounded-2xl"
+                                        >
                                     </div>
                                     <div>
                                         <h3 class="font-display font-bold text-2xl text-white">Tiago Caetano</h3>
@@ -471,7 +476,7 @@ onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
                                     </div>
                                 </div>
                                 <p class="text-gray-300 text-sm sm:text-base mt-6 leading-relaxed">
-                                    Treinador de Karaté certificado com <strong class="text-white">Grau I pelo IPDJ</strong> (Instituto Português do Desporto e Juventude), competidor ativo e treinador com experiência na formação de jovens talentos e atletas de competição nas vertentes de <strong class="text-white">Kata e Kumite</strong>.
+                                    Treinador de Karaté certificado com <strong class="text-white">Grau I pelo IPDJ</strong> (Instituto Português do Desporto e Juventude), treinador com experiência na formação de jovens praticantes e atletas de competição nas vertentes de <strong class="text-white">Kata e Kumite</strong>.
                                 </p>
                                 <p class="text-gray-400 text-sm mt-4 leading-relaxed">
                                     A sua abordagem pedagógica combina a exigência técnica da escola Shotokan/JKA com um ambiente inclusivo, motivador e seguro, onde cada praticante é acompanhado de perto na sua evolução física e mental.
