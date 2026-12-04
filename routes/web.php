@@ -58,6 +58,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/alunos/{aluno}/reativar', [AlunoController::class, 'reativar'])->name('alunos.reativar');
         Route::post('/pedidos/{pedido}/converter', [AlunoController::class, 'converterPedido'])->name('pedidos.converter');
         Route::patch('/pedidos/{pedido}/arquivar', [AlunoController::class, 'arquivarPedido'])->name('pedidos.arquivar');
+        Route::post('/pedidos/{pedido}/whatsapp', [AlunoController::class, 'enviarWhatsappPedido'])->name('pedidos.whatsapp');
         Route::post('/graduacoes', [GraduacaoController::class, 'store'])->name('graduacoes.store');
         Route::put('/graduacoes/{graduacao}', [GraduacaoController::class, 'update'])->name('graduacoes.update');
 
