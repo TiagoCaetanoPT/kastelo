@@ -92,7 +92,7 @@ class DojoController extends Controller
         $sessoesTreino = [];
         $presencasHistorico = [];
 
-        if ($canTech) {
+        if ($canTech || $canAdmin) {
             $presencasDia = Presenca::whereDate('data_treino', $dataFiltro)
                 ->pluck('estado', 'aluno_id')
                 ->toArray();
@@ -141,9 +141,9 @@ class DojoController extends Controller
                 ? ['id', 'aluno_id', 'polo_id', 'plano_treino_id', 'data_treino', 'estado']
                 : ['id', 'aluno_id', 'polo_id', 'data_treino', 'estado'];
 
-            $presencasHistorico = Presenca::orderByDesc('data_treino')
+            $presencasHistorico = Presenca::whereYear('data_treino', '>=', now()->subYear()->year)
+                ->orderByDesc('data_treino')
                 ->orderByDesc('id')
-                ->limit(400)
                 ->get($colunasPresencas)
                 ->map(fn ($p) => [
                     'id' => $p->id,

@@ -154,7 +154,7 @@ onBeforeUnmount(() => {
                 @focus="aoFocar"
                 @input="aoEscrever"
                 @blur="aoPerderFoco"
-                class="w-full px-3 py-2 pr-8 rounded-xl border border-gray-300 bg-white text-xs font-semibold text-obsidian disabled:bg-gray-100 disabled:text-gray-400 focus:border-obsidian focus:outline-none"
+                class="w-full px-3 py-2 pr-8 rounded-xl border border-gray-300 bg-white text-xs font-normal text-obsidian disabled:bg-gray-100 disabled:text-gray-400 focus:border-obsidian focus:outline-none"
             >
 
             <button

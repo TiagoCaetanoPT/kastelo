@@ -147,7 +147,7 @@ function limparFiltros() {
                 <button
                     type="button"
                     @click="limparFiltros"
-                    class="px-3 py-1.5 rounded-xl border border-gray-300 hover:bg-gray-50 text-xs font-bold text-obsidian transition cursor-pointer"
+                    class="px-3 py-1.5 rounded-xl border border-gray-300 hover:bg-gray-50 text-xs font-normal text-obsidian transition cursor-pointer"
                 >
                     Limpar Filtros
                 </button>
@@ -159,7 +159,7 @@ function limparFiltros() {
                     <input
                         type="date"
                         v-model="filtroData"
-                        class="w-full px-3 py-2 rounded-xl border border-gray-300 font-semibold text-obsidian"
+                        class="w-full px-3.5 py-2 pr-8 rounded-xl border border-gray-300 bg-white text-xs font-normal text-obsidian focus:border-obsidian focus:outline-none"
                     >
                 </div>
 
@@ -167,12 +167,10 @@ function limparFiltros() {
                     <label class="block text-[11px] font-bold uppercase text-gray-500 mb-1">Polo</label>
                     <select
                         v-model="filtroPolo"
-                        class="w-full px-3 py-2 rounded-xl border border-gray-300 font-semibold text-obsidian"
+                        class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white text-xs font-normal text-obsidian focus:border-obsidian focus:outline-none"
                     >
                         <option value="Todos">Todos os Polos</option>
-                        <template>
-                            <option v-for="p in polos" :key="p.id" :value="p.nome">{{ p.nome }}</option>
-                        </template>
+                        <option v-for="p in polos" :key="p.id" :value="p.nome">{{ p.nome }}</option>
                     </select>
                 </div>
 
@@ -180,7 +178,7 @@ function limparFiltros() {
                     <label class="block text-[11px] font-bold uppercase text-gray-500 mb-1">Escalão</label>
                     <select
                         v-model="filtroEscalao"
-                        class="w-full px-3 py-2 rounded-xl border border-gray-300 font-semibold text-obsidian"
+                        class="w-full px-3.5 py-2 rounded-xl border border-gray-300 bg-white text-xs font-normal text-obsidian focus:border-obsidian focus:outline-none"
                     >
                         <option value="Todos">Todos os Escalões</option>
                         <option value="Infantil (4-6)">Infantil (4-6)</option>

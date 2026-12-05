@@ -24,6 +24,21 @@ const {
     reporPadrao,
 } = useCrmMenuCustomization(props.userId, props.role);
 
+const itemAssiduidadePadrao = {
+    id: 'assiduidade',
+    label: 'Métricas & Assiduidade',
+    badgeType: null,
+};
+
+const temAssiduidadeConfigurada = computed(() =>
+    itensOrdenados.value.some((i) => i.id === 'assiduidade')
+);
+
+const itensRestantesComAssiduidade = computed(() => {
+    if (temAssiduidadeConfigurada.value) return itensRestantes.value;
+    return [...itensRestantes.value, itemAssiduidadePadrao];
+});
+
 function badgeValor(item) {
     if (item.badgeType === 'leads') return props.kpis.totalLeads > 0 ? props.kpis.totalLeads : null;
     if (item.badgeType === 'ativos') return props.kpis.totalAtivos;
@@ -107,7 +122,7 @@ const totalItens = computed(() => itensOrdenados.value.length);
 
                 <div class="space-y-1">
                     <button
-                        v-for="item in itensRestantes"
+                        v-for="item in itensRestantesComAssiduidade"
                         :key="item.id"
                         type="button"
                         @click="emit('mudar-secao', item.id)"

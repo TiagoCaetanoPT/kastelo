@@ -9,6 +9,7 @@ const ITENS_MENU_PADRAO = [
     { id: 'whatsapp', label: 'Grupos WhatsApp', badgeType: null },
     { id: 'polos', label: 'Locais de Treino', badgeType: 'polos' },
     { id: 'graduacoes', label: 'Graduações', badgeType: 'graduacoes' },
+    { id: 'assiduidade', label: 'Métricas & Assiduidade', badgeType: null },
 ];
 
 export function useCrmMenuCustomization(userId, role = 'admin') {

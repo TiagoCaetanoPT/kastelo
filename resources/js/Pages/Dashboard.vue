@@ -14,6 +14,7 @@ import PedidosTab from '@/Components/Dojo/PedidosTab.vue';
 import AlunoFormModal from '@/Components/Dojo/AlunoFormModal.vue';
 import CrmDashboardView from '@/Components/Dojo/CrmDashboardView.vue';
 import HistoricoChamadasTab from '@/Components/Dojo/HistoricoChamadasTab.vue';
+import AssiduidadeAnalyticsTab from '@/Components/Dojo/AssiduidadeAnalyticsTab.vue';
 
 const props = defineProps({
     role: String,
@@ -188,6 +189,7 @@ const kpis = computed(() => {
             :whatsapp-grupos="whatsappGrupos"
             :polos="polos"
             :graduacoes="graduacoes"
+            :presencas-historico="presencasHistorico"
             @novo-aluno="abrirModalAluno()"
             @editar-aluno="abrirModalAluno"
             @ir-operacional="modoDiretor = 'operacional'"
@@ -248,6 +250,16 @@ const kpis = computed(() => {
 
                     <button
                         type="button"
+                        v-if="canTech"
+                        @click="activeTab = 'assiduidade'"
+                        :class="activeTab === 'assiduidade' ? 'bg-obsidian text-white' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-display font-bold transition cursor-pointer"
+                    >
+                        Métricas & Assiduidade
+                    </button>
+
+                    <button
+                        type="button"
                         v-if="canAdmin"
                         @click="activeTab = 'pedidos'"
                         :class="activeTab === 'pedidos' ? 'bg-obsidian text-white' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'"
@@ -286,6 +298,14 @@ const kpis = computed(() => {
                 :polos="polos"
                 :planos="planos"
                 :presencas-historico="presencasHistorico"
+            />
+
+            <!-- MÉTRICAS & ASSIDUIDADE (GRÁFICOS ANUAIS, MENSAIS E SEMANAIS) -->
+            <AssiduidadeAnalyticsTab
+                v-else-if="canTech && activeTab === 'assiduidade'"
+                :alunos="alunos"
+                :presencas-historico="presencasHistorico"
+                :polos="polos"
             />
 
             <!-- ALUNOS -->

@@ -205,12 +205,33 @@ function handleKeydown(e) {
     if (e.key === 'Escape' && trialModalOpen.value) closeTrialModal();
 }
 
+function bloquearContextMenu(e) {
+    e.preventDefault();
+}
+
+function bloquearAtalhosDevTools(e) {
+    const key = e.key?.toLowerCase();
+    const isF12 = e.key === 'F12' || e.keyCode === 123;
+    const isCtrlShift = (e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(key);
+    const isViewSource = (e.ctrlKey || e.metaKey) && key === 'u';
+
+    if (isF12 || isCtrlShift || isViewSource) {
+        e.preventDefault();
+    }
+}
+
 onMounted(() => {
     inlineForm.value.polo_id = poloPadraoId.value;
     modalForm.value.polo_id = poloPadraoId.value;
     window.addEventListener('keydown', handleKeydown);
+    window.addEventListener('contextmenu', bloquearContextMenu);
+    window.addEventListener('keydown', bloquearAtalhosDevTools);
 });
-onUnmounted(() => window.removeEventListener('keydown', handleKeydown));
+onUnmounted(() => {
+    window.removeEventListener('keydown', handleKeydown);
+    window.removeEventListener('contextmenu', bloquearContextMenu);
+    window.removeEventListener('keydown', bloquearAtalhosDevTools);
+});
 </script>
 
 <template>
