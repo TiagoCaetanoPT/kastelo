@@ -8,12 +8,13 @@ class StoreAlunoRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return in_array($this->user()?->role, ['diretor', 'administrativo'], true);
+        return in_array($this->user()?->role, ['diretor', 'administrativo']);
     }
 
     public function rules(): array
     {
         $rules = [
+            'foto' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
             'nome' => ['required', 'string', 'min:2', 'max:150'],
             'genero' => ['nullable', 'string', 'max:30'],
             'data_nascimento' => ['nullable', 'date'],
@@ -34,7 +35,7 @@ class StoreAlunoRequest extends FormRequest
             'faturacao_morada' => ['nullable', 'string', 'max:255'],
             'faturacao_codigo_postal' => ['nullable', 'string', 'max:20'],
             'faturacao_localidade' => ['nullable', 'string', 'max:100'],
-            'escalao' => ['required', 'string'],
+            'escalao' => ['required', 'string', 'max:80'],
             'polo_id' => ['required', 'integer', 'exists:polos,id'],
             'graduacao_id' => ['required', 'integer', 'exists:graduacoes,id'],
             'mensalidade_valor' => ['required', 'numeric', 'min:0'],

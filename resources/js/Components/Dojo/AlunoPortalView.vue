@@ -1,12 +1,21 @@
 <script setup>
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
+import FotoPreviewModal from './FotoPreviewModal.vue';
 
-defineProps({
+const props = defineProps({
     meuPerfil: Object,
 });
 
 const mostrarPresencas = ref(false);
 const mostrarMensalidades = ref(false);
+const fotoAmpliadaAberta = ref(false);
+
+const iniciais = computed(() => {
+    const partes = (props.meuPerfil?.nome || '').trim().split(/\s+/).filter(Boolean);
+    if (!partes.length) return '?';
+    if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+    return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
+});
 </script>
 
 <template>
@@ -20,16 +29,36 @@ const mostrarMensalidades = ref(false);
         <template v-else>
             <section
                 class="bg-obsidian text-white p-6 sm:p-8 rounded-2xl shadow-lg border-b-4 border-crimson flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <div>
-                    <span class="text-[11px] font-bold uppercase tracking-widest text-stoneGold">{{ meuPerfil.polo }} •
-                        {{ meuPerfil.escalao }}</span>
-                    <h1 class="font-display font-bold text-2xl sm:text-3xl mt-1">{{ meuPerfil.nome }}</h1>
-                    <p class="text-xs text-gray-300 mt-1">
-                        Telemóvel: {{ meuPerfil.telefone }}
-                        <span v-if="meuPerfil.nif"> • NIF: {{ meuPerfil.nif }}</span>
-                    </p>
+                <div class="flex items-center gap-4 min-w-0">
+                    <!-- Fotografia / Avatar do Praticante -->
+                    <div
+                        @click="meuPerfil.foto_url && (fotoAmpliadaAberta = true)"
+                        :title="meuPerfil.foto_url ? 'Clique para ampliar fotografia' : ''"
+                        :class="meuPerfil.foto_url ? 'cursor-zoom-in hover:ring-2 hover:ring-stoneGold' : ''"
+                        class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center font-display font-bold text-xl text-stoneGold overflow-hidden shrink-0 transition shadow-md"
+                    >
+                        <img
+                            v-if="meuPerfil.foto_url"
+                            :src="meuPerfil.foto_url"
+                            :alt="meuPerfil.nome"
+                            class="w-full h-full object-cover"
+                        />
+                        <span v-else>{{ iniciais }}</span>
+                    </div>
+
+                    <div class="min-w-0">
+                        <span class="text-[11px] font-bold uppercase tracking-widest text-stoneGold block truncate">
+                            {{ meuPerfil.polo }} • {{ meuPerfil.escalao }}
+                        </span>
+                        <h1 class="font-display font-bold text-2xl sm:text-3xl mt-1 truncate">{{ meuPerfil.nome }}</h1>
+                        <p class="text-xs text-gray-300 mt-1">
+                            Telemóvel: {{ meuPerfil.telefone }}
+                            <span v-if="meuPerfil.nif"> • NIF: {{ meuPerfil.nif }}</span>
+                        </p>
+                    </div>
                 </div>
-                <div class="bg-white/10 border border-white/15 px-4 py-3 rounded-xl text-left sm:text-right">
+
+                <div class="bg-white/10 border border-white/15 px-4 py-3 rounded-xl text-left sm:text-right shrink-0">
                     <p class="text-[10px] uppercase tracking-wider text-stoneGold font-bold">Graduação Atual</p>
                     <p class="font-display font-bold text-lg text-white">{{ meuPerfil.graduacao }}</p>
                     <span v-if="meuPerfil.apto_exame"
@@ -186,27 +215,57 @@ const mostrarMensalidades = ref(false);
                     </div>
                     <ul v-else class="divide-y divide-gray-100 max-h-96 overflow-y-auto">
                         <li v-for="pag in meuPerfil.pagamentos" :key="pag.id"
-                            class="px-5 py-3.5 flex items-center justify-between text-sm">
-                            <div class="flex items-center gap-3">
-                            <span class="font-bold text-obsidian">{{ Number(pag.valor).toFixed(2) }} €</span>
-                            <span
-                                :class="pag.estado === 'Isento' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'"
-                                class="px-2.5 py-1 rounded-lg text-xs font-bold">
-                                {{ pag.estado }}
-                            </span>
-                            <a
-                                v-if="pag.tem_recibo"
-                                :href="route('pagamentos.recibo.download', pag.id)"
-                                target="_blank"
-                                class="px-2.5 py-1 rounded-lg bg-obsidian hover:bg-stoneGold hover:text-obsidian text-white text-xs font-bold transition"
-                            >
-                                Descarregar PDF
-                            </a>
-                        </div>
+                            class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-sm">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-semibold text-obsidian">
+                                        {{ String(pag.mes).padStart(2, '0') }}/{{ pag.ano }}
+                                    </span>
+                                    <span v-if="pag.numero_recibo"
+                                        class="px-2 py-0.5 rounded bg-gray-100 text-gray-600 text-[11px] font-bold">
+                                        {{ pag.numero_recibo }}
+                                    </span>
+                                </div>
+                                <span v-if="pag.pago_em" class="text-xs text-gray-500 block mt-0.5">
+                                    {{ pag.estado === 'Isento' ? 'Registado em' : 'Pago em' }} {{ new Date(pag.pago_em).toLocaleDateString('pt-PT') }}
+                                </span>
+                                <span v-if="pag.observacoes && pag.estado === 'Isento'"
+                                    class="block text-xs text-blue-700 mt-0.5">
+                                    Motivo: {{ pag.observacoes }}
+                                </span>
+                            </div>
+
+                            <div class="flex items-center gap-2.5">
+                                <span class="font-bold text-obsidian">{{ Number(pag.valor).toFixed(2) }} €</span>
+                                <span
+                                    :class="pag.estado === 'Isento' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'"
+                                    class="px-2.5 py-1 rounded-lg text-xs font-bold">
+                                    {{ pag.estado }}
+                                </span>
+
+                                <a
+                                    v-if="pag.tem_recibo || pag.recibo_pdf_path || pag.recibo_path"
+                                    :href="route('pagamentos.recibo.download', pag.id)"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-obsidian hover:bg-crimson text-white text-xs font-bold transition shadow-2xs"
+                                    title="Abrir Fatura / Recibo em PDF num novo separador"
+                                >
+                                    <span>Ver PDF</span>
+                                </a>
+                            </div>
                         </li>
                     </ul>
                 </div>
             </section>
         </template>
+
+        <FotoPreviewModal
+            :aberto="fotoAmpliadaAberta"
+            :foto-url="meuPerfil?.foto_url"
+            :nome="meuPerfil?.nome"
+            :subtitulo="`${meuPerfil?.polo || ''} • ${meuPerfil?.escalao || ''} • ${meuPerfil?.graduacao || ''}`"
+            @fechar="fotoAmpliadaAberta = false"
+        />
     </main>
 </template>

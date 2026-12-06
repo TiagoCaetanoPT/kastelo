@@ -1,7 +1,8 @@
 <script setup>
-import { watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import { useToast } from '@/Composables/useToast';
+import FotoPreviewModal from './FotoPreviewModal.vue';
 
 const props = defineProps({
     role: String,
@@ -11,8 +12,19 @@ const props = defineProps({
 
 defineEmits(['fechar']);
 const { mostrarFeedback } = useToast();
+const fotoAmpliadaAberta = ref(false);
+const previewFoto = ref(props.meuPerfil?.foto_url || null);
+
+const iniciais = computed(() => {
+    const partes = (props.meuPerfil?.nome || props.utilizador?.name || '').trim().split(/\s+/).filter(Boolean);
+    if (!partes.length) return '?';
+    if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
+    return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
+});
 
 const formPerfil = useForm({
+    foto: null,
+    remover_foto: false,
     name: props.utilizador?.name || '',
     email: props.utilizador?.email || '',
     telefone: props.meuPerfil?.telefone || '',
@@ -28,6 +40,9 @@ const formPerfil = useForm({
 });
 
 watch(() => [props.utilizador, props.meuPerfil], ([u, p]) => {
+    formPerfil.foto = null;
+    formPerfil.remover_foto = false;
+    previewFoto.value = p?.foto_url || null;
     formPerfil.name = u?.name || '';
     formPerfil.email = p?.email || u?.email || '';
     formPerfil.telefone = p?.telefone || '';
@@ -42,6 +57,20 @@ watch(() => [props.utilizador, props.meuPerfil], ([u, p]) => {
     formPerfil.faturacao_localidade = p?.faturacao_localidade || '';
 }, { immediate: true });
 
+function selecionarFoto(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    formPerfil.foto = file;
+    formPerfil.remover_foto = false;
+    previewFoto.value = URL.createObjectURL(file);
+}
+
+function removerFotoAtual() {
+    formPerfil.foto = null;
+    formPerfil.remover_foto = true;
+    previewFoto.value = null;
+}
+
 const formPassword = useForm({
     current_password: '',
     password: '',
@@ -50,21 +79,30 @@ const formPassword = useForm({
 
 function guardarMeuPerfil() {
     formPerfil.post(route('meu-perfil.update'), {
+        forceFormData: true,
         preserveScroll: true,
-        onSuccess: () => mostrarFeedback('Os seus dados foram guardados com sucesso!'),
+        onSuccess: () => {
+            formPerfil.foto = null;
+            mostrarFeedback('Os seus dados foram guardados com sucesso!');
+        },
         onError: () => mostrarFeedback('Verifique os campos assinalados a vermelho.', 'error'),
     });
 }
 
 function guardarMinhaPassword() {
-    formPassword.post(route('meu-perfil.password'), {
-        preserveScroll: true,
-        onSuccess: () => {
-            formPassword.reset();
-            mostrarFeedback('Palavra-passe atualizada com sucesso!');
-        },
-        onError: () => mostrarFeedback('Não foi possível alterar a palavra-passe.', 'error'),
-    });
+    formPassword
+        .transform((data) => ({
+            ...data,
+            _method: 'PUT',
+        }))
+        .post(route('minha-password.update'), {
+            preserveScroll: true,
+            onSuccess: () => {
+                formPassword.reset();
+                mostrarFeedback('Palavra-passe atualizada com sucesso!');
+            },
+            onError: () => mostrarFeedback('Não foi possível alterar a palavra-passe.', 'error'),
+        });
 }
 </script>
 
@@ -75,7 +113,7 @@ function guardarMinhaPassword() {
                 <h1 class="font-display font-bold text-2xl text-obsidian">A Minha Conta & Ficha de Praticante</h1>
                 <p class="text-xs text-gray-500 mt-0.5">
                     {{ role === 'aluno'
-                        ? 'Consulte todos os dados da sua inscrição e atualize os seus contactos ou dados de faturação.'
+                        ? 'Consulte todos os dados da sua inscrição e atualize a sua fotografia, contactos ou dados de faturação.'
                         : 'Atualize os seus dados de acesso ou defina uma nova palavra-passe.' }}
                 </p>
             </div>
@@ -88,10 +126,26 @@ function guardarMinhaPassword() {
              SECÇÃO DE CONSULTA (APENAS LEITURA) PARA O PERFIL ALUNO
              ================================================================= -->
         <section v-if="role === 'aluno' && meuPerfil" class="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
-                <div>
-                    <h2 class="font-display font-bold text-base text-obsidian">Dados Registados na Secretaria (Consulta)</h2>
-                    <p class="text-[11px] text-gray-500">Para retificar dados de identificação ou encarregado, contacte a secretaria do dojo.</p>
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
+                <div class="flex items-center gap-3.5">
+                    <div
+                        @click="previewFoto && (fotoAmpliadaAberta = true)"
+                        :title="previewFoto ? 'Clique para ampliar fotografia' : ''"
+                        :class="previewFoto ? 'cursor-zoom-in hover:ring-2 hover:ring-crimson' : ''"
+                        class="w-14 h-14 rounded-2xl bg-obsidian text-stoneGold border border-gray-200 flex items-center justify-center font-display font-bold text-base overflow-hidden shrink-0 transition shadow-xs"
+                    >
+                        <img
+                            v-if="previewFoto"
+                            :src="previewFoto"
+                            :alt="meuPerfil.nome"
+                            class="w-full h-full object-cover"
+                        />
+                        <span v-else>{{ iniciais }}</span>
+                    </div>
+                    <div>
+                        <h2 class="font-display font-bold text-base text-obsidian">Dados Registados na Secretaria (Consulta)</h2>
+                        <p class="text-[11px] text-gray-500">Para retificar dados de identificação ou enquadramento desportivo, contacte a secretaria do dojo.</p>
+                    </div>
                 </div>
                 <span class="px-2.5 py-1 rounded-lg bg-gray-100 text-[11px] font-bold text-gray-600">
                     Ficha #{{ meuPerfil.id }}
@@ -172,13 +226,43 @@ function guardarMinhaPassword() {
              SECÇÃO EDITÁVEL & SEGURANÇA
              ================================================================= -->
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <!-- Cartão 1: Dados Editáveis (ocupa 2 colunas em ecrãs grandes) -->
             <form @submit.prevent="guardarMeuPerfil" class="lg:col-span-2 bg-white p-6 rounded-2xl border border-gray-200 shadow-sm space-y-4 text-sm">
                 <h2 class="font-display font-bold text-base text-obsidian border-b border-gray-100 pb-2.5">
-                    {{ role === 'aluno' ? 'Contactos, Endereço & Dados de Faturação (Editável)' : 'Dados Pessoais' }}
+                    {{ role === 'aluno' ? 'Fotografia, Contactos & Dados de Faturação (Editável)' : 'Dados Pessoais' }}
                 </h2>
 
-                <!-- Apenas Staff edita o próprio Nome aqui -->
+                <!-- Alteração da Fotografia (Perfil Aluno) -->
+                <div v-if="role === 'aluno' && meuPerfil" class="flex items-center gap-4 p-3.5 rounded-xl bg-gray-50 border border-gray-200">
+                    <div
+                        @click="previewFoto && (fotoAmpliadaAberta = true)"
+                        :class="previewFoto ? 'cursor-zoom-in' : ''"
+                        class="w-16 h-16 rounded-2xl bg-obsidian text-stoneGold flex items-center justify-center font-display font-bold text-base overflow-hidden shrink-0 border border-gray-300"
+                    >
+                        <img v-if="previewFoto" :src="previewFoto" alt="Foto do praticante" class="w-full h-full object-cover" />
+                        <span v-else>{{ iniciais }}</span>
+                    </div>
+
+                    <div class="space-y-1.5 min-w-0">
+                        <p class="text-xs font-bold text-obsidian">Fotografia de Perfil</p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-xs font-semibold text-obsidian cursor-pointer transition">
+                                {{ previewFoto ? 'Alterar foto' : 'Carregar foto' }}
+                                <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="selecionarFoto" />
+                            </label>
+                            <button
+                                v-if="previewFoto"
+                                type="button"
+                                @click="removerFotoAtual"
+                                class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-crimson hover:bg-red-50 transition cursor-pointer"
+                            >
+                                Remover
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-gray-400">JPG, PNG ou WebP até 3 MB. Clique em Guardar Alterações para confirmar.</p>
+                        <p v-if="formPerfil.errors.foto" class="text-xs text-crimson">{{ formPerfil.errors.foto }}</p>
+                    </div>
+                </div>
+
                 <div v-if="role !== 'aluno'">
                     <label class="block text-xs font-bold text-gray-600 mb-1">Nome *</label>
                     <input type="text" v-model="formPerfil.name" required class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300">
@@ -201,7 +285,6 @@ function guardarMinhaPassword() {
                     </div>
                 </div>
 
-                <!-- Campos exclusivos editáveis pelo Aluno -->
                 <template v-if="role === 'aluno' && meuPerfil">
                     <div class="pt-2 border-t border-gray-100 space-y-3">
                         <h3 class="text-xs font-bold uppercase tracking-wider text-crimson">Endereço de Residência</h3>
@@ -302,5 +385,13 @@ function guardarMinhaPassword() {
                 </div>
             </form>
         </div>
+
+        <FotoPreviewModal
+            :aberto="fotoAmpliadaAberta"
+            :foto-url="previewFoto"
+            :nome="meuPerfil?.nome"
+            :subtitulo="`${meuPerfil?.polo || ''} • ${meuPerfil?.escalao || ''} • ${meuPerfil?.graduacao || ''}`"
+            @fechar="fotoAmpliadaAberta = false"
+        />
     </main>
 </template>

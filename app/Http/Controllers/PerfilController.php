@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
 class PerfilController extends Controller
 {
@@ -23,6 +24,8 @@ class PerfilController extends Controller
         }
 
         $validated = $request->validate([
+            'foto'                    => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+            'remover_foto'            => ['nullable', 'boolean'],
             'email'                   => ['required', 'email', 'max:150', 'unique:users,email,' . $user->id],
             'telefone'                => ['required', 'string', 'min:9', 'max:30'],
             'morada'                  => ['required', 'string', 'max:255'],
@@ -39,6 +42,22 @@ class PerfilController extends Controller
         $user->update(['email' => $validated['email']]);
 
         if ($user->aluno) {
+            $aluno = $user->aluno;
+
+            if ($request->boolean('remover_foto') && $aluno->foto_path) {
+                Storage::disk('public')->delete($aluno->foto_path);
+                $validated['foto_path'] = null;
+            }
+
+            if ($request->hasFile('foto')) {
+                if ($aluno->foto_path) {
+                    Storage::disk('public')->delete($aluno->foto_path);
+                }
+                $validated['foto_path'] = $request->file('foto')->store('alunos/fotos', 'public');
+            }
+
+            unset($validated['foto'], $validated['remover_foto']);
+
             if (empty($validated['faturacao_diferente'])) {
                 $validated['faturacao_diferente'] = false;
                 $validated['faturacao_nome'] = null;
@@ -48,10 +67,10 @@ class PerfilController extends Controller
                 $validated['faturacao_localidade'] = null;
             }
 
-            $user->aluno->update($validated);
+            $aluno->update($validated);
         }
 
-        return to_route('dashboard')->with('success', 'Os seus contactos e dados de faturação foram atualizados!');
+        return to_route('dashboard')->with('success', 'Os seus dados e fotografia foram atualizados!');
     }
 
     public function updateMinhaPassword(Request $request)

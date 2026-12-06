@@ -8,60 +8,74 @@ class UpdateAlunoRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return in_array($this->user()?->role, ['diretor', 'treinador', 'administrativo'], true);
+        return in_array($this->user()?->role, ['diretor', 'administrativo', 'treinador']);
     }
 
     public function rules(): array
     {
-        if ($this->user()?->role === 'treinador') {
+        $role = $this->user()?->role;
+        $aluno = $this->route('aluno');
+
+        // Se vierem 3 ou menos campos (ex: duplo clique na Ficha 360º ou checkbox Apto Exame),
+        // trata como atualização parcial sem exigir os restantes campos da ficha.
+        $isParcial = count($this->except(['_method', '_token', 'foto', 'remover_foto'])) <= 3
+            && ! $this->hasFile('foto')
+            && ! $this->boolean('remover_foto');
+
+        $req = $isParcial ? ['sometimes', 'required'] : ['required'];
+        $opt = ['sometimes', 'nullable'];
+
+        if ($role === 'treinador') {
             return [
-                'escalao'        => ['required', 'string'],
-                'polo_id'        => ['required', 'integer', 'exists:polos,id'],
-                'graduacao_id'   => ['required', 'integer', 'exists:graduacoes,id'],
-                'apto_exame'     => ['boolean'],
-                'notas'          => ['nullable', 'string'],
-                'notas_tecnicas' => ['nullable', 'string'],
+                'foto'           => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+                'remover_foto'   => ['nullable', 'boolean'],
+                'escalao'        => [...$req, 'string', 'max:80'],
+                'polo_id'        => [...$req, 'integer', 'exists:polos,id'],
+                'graduacao_id'   => [...$req, 'integer', 'exists:graduacoes,id'],
+                'apto_exame'     => ['sometimes', 'boolean'],
+                'notas'          => [...$opt, 'string'],
+                'notas_tecnicas' => [...$opt, 'string'],
             ];
         }
 
-        $aluno = $this->route('aluno');
-
         $rules = [
-            'nome'                    => ['required', 'string', 'min:2', 'max:150'],
-            'genero'                  => ['nullable', 'string', 'max:30'],
-            'data_nascimento'         => ['nullable', 'date'],
-            'num_identificacao'       => ['nullable', 'string', 'max:40'],
-            'nif'                     => ['nullable', 'string', 'max:20'],
-            'email'                   => ['nullable', 'email', 'max:150'],
-            'telefone'                => ['required', 'string', 'min:9', 'max:30'],
-            'encarregado'             => ['nullable', 'string', 'max:150'],
-            'encarregado_parentesco'  => ['nullable', 'string', 'max:50'],
-            'encarregado_email'       => ['nullable', 'email', 'max:150'],
-            'encarregado_telefone'    => ['nullable', 'string', 'max:30'],
-            'morada'                  => ['nullable', 'string', 'max:255'],
-            'codigo_postal'           => ['nullable', 'string', 'max:20'],
-            'localidade'              => ['nullable', 'string', 'max:100'],
-            'faturacao_diferente'     => ['boolean'],
-            'faturacao_nome'          => ['nullable', 'string', 'max:150'],
-            'faturacao_nif'           => ['nullable', 'string', 'max:20'],
-            'faturacao_morada'        => ['nullable', 'string', 'max:255'],
-            'faturacao_codigo_postal' => ['nullable', 'string', 'max:20'],
-            'faturacao_localidade'    => ['nullable', 'string', 'max:100'],
-            'escalao'                 => ['required', 'string'],
-            'polo_id'                 => ['required', 'integer', 'exists:polos,id'],
-            'graduacao_id'            => ['required', 'integer', 'exists:graduacoes,id'],
-            'mensalidade_valor'       => ['required', 'numeric', 'min:0'],
-            'mensalidade_estado'      => ['required', 'in:Pago,Pendente,Isento'],
-            'seguro_estado'           => ['required', 'in:Ativo,Por Renovar,Pendente'],
-            'apto_exame'              => ['boolean'],
-            'notas'                   => ['nullable', 'string'],
-            'notas_administrativas'   => ['nullable', 'string'],
-            'criar_acesso_email'      => ['nullable', 'email', 'unique:users,email,' . ($aluno?->user_id ?? 'NULL')],
-            'criar_acesso_pass'       => ['nullable', 'string', 'min:8'],
+            'foto'                    => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+            'remover_foto'            => ['nullable', 'boolean'],
+            'nome'                    => [...$req, 'string', 'min:2', 'max:150'],
+            'genero'                  => [...$opt, 'string', 'max:30'],
+            'data_nascimento'         => [...$opt, 'date'],
+            'num_identificacao'       => [...$opt, 'string', 'max:40'],
+            'nif'                     => [...$opt, 'string', 'max:20'],
+            'email'                   => [...$opt, 'email', 'max:150'],
+            'telefone'                => [...$req, 'string', 'min:9', 'max:30'],
+            'encarregado'             => [...$opt, 'string', 'max:150'],
+            'encarregado_parentesco'  => [...$opt, 'string', 'max:50'],
+            'encarregado_email'       => [...$opt, 'email', 'max:150'],
+            'encarregado_telefone'    => [...$opt, 'string', 'max:30'],
+            'morada'                  => [...$opt, 'string', 'max:255'],
+            'codigo_postal'           => [...$opt, 'string', 'max:20'],
+            'localidade'              => [...$opt, 'string', 'max:100'],
+            'faturacao_diferente'     => ['sometimes', 'boolean'],
+            'faturacao_nome'          => [...$opt, 'string', 'max:150'],
+            'faturacao_nif'           => [...$opt, 'string', 'max:20'],
+            'faturacao_morada'        => [...$opt, 'string', 'max:255'],
+            'faturacao_codigo_postal' => [...$opt, 'string', 'max:20'],
+            'faturacao_localidade'    => [...$opt, 'string', 'max:100'],
+            'escalao'                 => [...$req, 'string', 'max:80'],
+            'polo_id'                 => [...$req, 'integer', 'exists:polos,id'],
+            'graduacao_id'            => [...$req, 'integer', 'exists:graduacoes,id'],
+            'mensalidade_valor'       => [...$req, 'numeric', 'min:0'],
+            'mensalidade_estado'      => [...$req, 'in:Pago,Pendente,Isento'],
+            'seguro_estado'           => [...$req, 'in:Ativo,Por Renovar,Pendente'],
+            'apto_exame'              => ['sometimes', 'boolean'],
+            'notas'                   => [...$opt, 'string'],
+            'notas_administrativas'   => [...$opt, 'string'],
+            'criar_acesso_email'      => [...$opt, 'email', 'unique:users,email,' . ($aluno?->user_id ?? 'NULL')],
+            'criar_acesso_pass'       => [...$opt, 'string', 'min:8'],
         ];
 
-        if ($this->user()?->role === 'diretor') {
-            $rules['notas_tecnicas'] = ['nullable', 'string'];
+        if ($role === 'diretor') {
+            $rules['notas_tecnicas'] = [...$opt, 'string'];
         }
 
         return $rules;

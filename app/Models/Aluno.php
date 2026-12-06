@@ -43,6 +43,7 @@ class Aluno extends Model
         'notas',
         'notas_tecnicas',
         'notas_administrativas',
+        'foto_path',
         'ativo',
         'polo_id',
     ];
@@ -65,6 +66,7 @@ class Aluno extends Model
         'mensalidade_estado',
         'polo',
         'graduacao',
+        'foto_url',
     ];
 
     public function user(): BelongsTo
@@ -180,5 +182,19 @@ class Aluno extends Model
     public function getGraduacaoAttribute(): string
     {
         return $this->graduacaoRelacao?->nome ?? 'Branco (10.º Kyu)';
+    }
+
+    protected function fotoUrl(): \Illuminate\Database\Eloquent\Casts\Attribute
+    {
+        return \Illuminate\Database\Eloquent\Casts\Attribute::get(function () {
+            if (!$this->foto_path) {
+                return null;
+            }
+
+            // Remove eventuais barras iniciais e usa asset() para incluir /kastelo/public automaticamente
+            $caminhoLimpo = ltrim($this->foto_path, '/');
+
+            return asset('storage/' . $caminhoLimpo);
+        });
     }
 }

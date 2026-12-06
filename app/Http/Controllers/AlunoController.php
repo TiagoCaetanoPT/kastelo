@@ -8,6 +8,13 @@ use App\Models\Aluno;
 use App\Models\PedidoExperimental;
 use App\Services\AlunoInscricaoService;
 use App\Services\EvolutionService;
+use App\Models\Graduacao;
+use App\Models\PagamentoMensal;
+use App\Models\Polo;
+use App\Models\User;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 
 class AlunoController extends Controller
@@ -19,77 +26,114 @@ class AlunoController extends Controller
 
     public function store(StoreAlunoRequest $request)
     {
-        $resultado = $this->inscricaoService->inscrever(
-            $request->validated(),
-            $request->user()?->id
+        $data = $request->validated();
+
+        if ($request->hasFile('foto')) {
+            $data['foto_path'] = $request->file('foto')->store('alunos/fotos', 'public');
+        }
+        unset($data['foto']);
+
+        $data = $this->normalizarFaturacao($data);
+
+        $emailPreferencial = $data['email'] ?: ($data['encarregado_email'] ?? null);
+        if ($emailPreferencial && User::where('email', $emailPreferencial)->exists()) {
+            $emailPreferencial = null;
+        }
+
+        $acesso = $this->criarUtilizadorParaAluno(
+            $data['nome'],
+            $emailPreferencial,
+            $data['criar_acesso_pass'] ?? null
         );
+
+        $estadoInicial = $data['mensalidade_estado'];
+        unset($data['mensalidade_estado'], $data['criar_acesso_pass']);
+
+        $data['isento_mensalidade'] = ($estadoInicial === 'Isento');
+        $data['user_id'] = $acesso['user']->id;
+        $data['ativo'] = true;
+
+        $aluno = Aluno::create($data);
+
+        if ($estadoInicial === 'Pago') {
+            PagamentoMensal::create([
+                'aluno_id' => $aluno->id,
+                'ano' => now()->year,
+                'mes' => now()->month,
+                'valor' => $aluno->mensalidade_valor,
+                'estado' => 'Pago',
+                'pago_em' => now(),
+                'registado_por' => $request->user()?->id,
+            ]);
+        }
 
         return to_route('dashboard')->with(
             'success',
-            "Praticante inscrito! Login: {$resultado['email']} (Pass: {$resultado['password']})"
+            "Praticante inscrito! Login: {$acesso['email']} (Pass: {$acesso['password']})"
         );
     }
 
-    public function update(Request $request, Aluno $aluno)
+    public function update(UpdateAlunoRequest $request, Aluno $aluno)
     {
-        $isParcial = count($request->except(['_method', '_token'])) <= 3;
-        $req = $isParcial ? ['sometimes', 'required'] : ['required'];
-        $opt = ['sometimes', 'nullable'];
+        $data = $request->validated();
+        $data = $this->processarFotoAluno($request, $aluno, $data);
 
         if ($request->user()->role === 'treinador') {
-            $data = $request->validate([
-                'escalao' => [...$req, 'string', 'max:80'],
-                'polo_id' => [...$req, 'integer', 'exists:polos,id'],
-                'graduacao_id' => [...$req, 'integer', 'exists:graduacoes,id'],
-                'apto_exame' => ['sometimes', 'boolean'],
-                'notas' => [...$opt, 'string'],
-                'notas_tecnicas' => [...$opt, 'string'],
-            ]);
-
             $aluno->update($data);
 
             return back(303)->with('success', 'Avaliação técnica atualizada.');
         }
 
-        abort_unless(in_array($request->user()->role, ['diretor', 'administrativo']), 403);
-
-        $rules = [
-            'nome' => [...$req, 'string', 'min:2', 'max:150'],
-            'genero' => [...$req, 'string', 'max:30'],
-            'data_nascimento' => [...$req, 'date'],
-            'num_identificacao' => [...$opt, 'string', 'max:40'],
-            'nif' => [...$opt, 'string', 'max:20'],
-            'email' => [...$opt, 'email', 'max:150'],
-            'telefone' => [...$req, 'string', 'min:9', 'max:30'],
-            'encarregado' => [...$opt, 'string', 'max:150'],
-            'encarregado_parentesco' => [...$opt, 'string', 'max:50'],
-            'encarregado_email' => [...$opt, 'email', 'max:150'],
-            'encarregado_telefone' => [...$opt, 'string', 'max:30'],
-            'morada' => [...$req, 'string', 'max:255'],
-            'codigo_postal' => [...$opt, 'string', 'max:20'],
-            'localidade' => [...$req, 'string', 'max:100'],
-            'faturacao_diferente' => ['sometimes', 'boolean'],
-            'faturacao_nome' => [...$opt, 'string', 'max:150'],
-            'faturacao_nif' => [...$opt, 'string', 'max:20'],
-            'faturacao_morada' => [...$opt, 'string', 'max:255'],
-            'faturacao_codigo_postal' => [...$opt, 'string', 'max:20'],
-            'faturacao_localidade' => [...$opt, 'string', 'max:100'],
-            'escalao' => [...$req, 'string', 'max:80'],
-            'polo_id' => [...$req, 'integer', 'exists:polos,id'],
-            'graduacao_id' => [...$req, 'integer', 'exists:graduacoes,id'],
-            'mensalidade_valor' => [...$req, 'numeric', 'min:0'],
-            'seguro_estado' => [...$req, 'in:Ativo,Por Renovar,Pendente'],
-            'apto_exame' => ['sometimes', 'boolean'],
-            'notas' => [...$opt, 'string'],
-            'notas_administrativas' => [...$opt, 'string'],
-        ];
-
-        if ($request->user()->role === 'diretor') {
-            $rules['notas_tecnicas'] = [...$opt, 'string'];
+        if (array_key_exists('faturacao_diferente', $data)) {
+            $data = $this->normalizarFaturacao($data);
         }
 
-        $data = $request->validate($rules);
+        if ($aluno->user && (isset($data['nome']) || !empty($data['criar_acesso_email']) || !empty($data['criar_acesso_pass']))) {
+            $updateUser = [];
+            if (isset($data['nome'])) {
+                $updateUser['name'] = $data['nome'];
+            }
+            if (!empty($data['criar_acesso_email'])) {
+                $updateUser['email'] = $data['criar_acesso_email'];
+            }
+            if (!empty($data['criar_acesso_pass'])) {
+                $updateUser['password'] = Hash::make($data['criar_acesso_pass']);
+            }
+            if (!empty($updateUser)) {
+                $aluno->user->update($updateUser);
+            }
+        }
+
+        $estadoSelecionado = $data['mensalidade_estado'] ?? null;
+        unset($data['mensalidade_estado'], $data['criar_acesso_email'], $data['criar_acesso_pass']);
+
+        if ($estadoSelecionado !== null) {
+            $data['isento_mensalidade'] = ($estadoSelecionado === 'Isento');
+        }
+
         $aluno->update($data);
+
+        if ($estadoSelecionado !== null) {
+            $mesAtual = now()->month;
+            $anoAtual = now()->year;
+
+            if ($estadoSelecionado === 'Pago') {
+                PagamentoMensal::updateOrCreate(
+                    ['aluno_id' => $aluno->id, 'ano' => $anoAtual, 'mes' => $mesAtual],
+                    [
+                        'valor' => $aluno->mensalidade_valor,
+                        'estado' => 'Pago',
+                        'pago_em' => now(),
+                        'registado_por' => $request->user()?->id,
+                    ]
+                );
+            } else {
+                PagamentoMensal::where('aluno_id', $aluno->id)
+                    ->where('ano', $anoAtual)
+                    ->where('mes', $mesAtual)
+                    ->delete();
+            }
+        }
 
         return back(303)->with('success', 'Ficha do atleta atualizada.');
     }
@@ -101,9 +145,7 @@ class AlunoController extends Controller
         $notaSaida = 'Inativo desde ' . now()->format('d/m/Y');
         $aluno->update([
             'ativo' => false,
-            'notas_administrativas' => $aluno->notas_administrativas
-                ? "{$aluno->notas_administrativas} | {$notaSaida}"
-                : $notaSaida,
+            'notas_administrativas' => $aluno->notas_administrativas ? "{$aluno->notas_administrativas} | {$notaSaida}" : $notaSaida,
         ]);
 
         return redirect()->route('dashboard', [], 303)
@@ -119,9 +161,7 @@ class AlunoController extends Controller
             'ativo' => true,
             'isento_mensalidade' => false,
             'seguro_estado' => 'Por Renovar',
-            'notas_administrativas' => $aluno->notas_administrativas
-                ? "{$aluno->notas_administrativas} | {$notaReingresso}"
-                : $notaReingresso,
+            'notas_administrativas' => $aluno->notas_administrativas ? "{$aluno->notas_administrativas} | {$notaReingresso}" : $notaReingresso,
             'data_inicio_cobranca' => now()->startOfMonth()->toDateString(),
         ]);
 
@@ -133,11 +173,38 @@ class AlunoController extends Controller
     {
         abort_unless(in_array($request->user()->role, ['diretor', 'administrativo']), 403);
 
-        $resultado = $this->inscricaoService->converterPedido($pedido);
+        $acesso = $this->criarUtilizadorParaAluno($pedido->nome);
+
+        $escalaoNormalizado = match (true) {
+            str_contains($pedido->escalao ?? '', '4') || str_contains($pedido->escalao ?? '', 'Infantil') => 'Infantil (4-6)',
+            str_contains($pedido->escalao ?? '', '7') || str_contains($pedido->escalao ?? '', 'Jovem') => 'Jovem (7-13)',
+            str_contains($pedido->escalao ?? '', '14') || str_contains($pedido->escalao ?? '', 'Adulto') => 'Adultos (+14)',
+            str_contains($pedido->escalao ?? '', 'Competi') => 'Competição',
+            str_contains($pedido->escalao ?? '', 'Escola') || str_contains($pedido->escalao ?? '', 'ATL') => 'Escolas / ATL',
+            default => 'Jovem (7-13)',
+        };
+
+        Aluno::create([
+            'user_id' => $acesso['user']->id,
+            'nome' => $pedido->nome,
+            'escalao' => $escalaoNormalizado,
+            'polo_id' => $pedido->polo_id ?? Polo::where('ativo', true)->orderBy('ordem')->value('id'),
+            'graduacao_id' => Graduacao::where('ativo', true)->orderBy('ordem')->value('id') ?? 1,
+            'telefone' => $pedido->telefone,
+            'mensalidade_valor' => 30.00,
+            'isento_mensalidade' => false,
+            'seguro_estado' => 'Pendente',
+            'apto_exame' => false,
+            'ativo' => true,
+            'notas' => 'Convertido a partir de pedido de aula experimental.',
+            'data_inicio_cobranca' => now()->startOfMonth()->toDateString(),
+        ]);
+
+        $pedido->update(['estado' => 'Convertido']);
 
         return to_route('dashboard')->with(
             'success',
-            "{$pedido->nome} inscrito! Login: {$resultado['email']} (Pass: {$resultado['password']})"
+            "{$pedido->nome} inscrito! Login: {$acesso['email']} (Pass: {$acesso['password']})"
         );
     }
 
@@ -148,6 +215,71 @@ class AlunoController extends Controller
         $pedido->update(['estado' => 'Arquivado']);
 
         return back()->with('success', 'Pedido arquivado.');
+    }
+
+    private function normalizarFaturacao(array $data): array
+    {
+        if (empty($data['faturacao_diferente'])) {
+            $data['faturacao_diferente'] = false;
+            $data['faturacao_nome'] = null;
+            $data['faturacao_nif'] = null;
+            $data['faturacao_morada'] = null;
+            $data['faturacao_codigo_postal'] = null;
+            $data['faturacao_localidade'] = null;
+        }
+
+        return $data;
+    }
+
+    private function processarFotoAluno(Request $request, Aluno $aluno, array $data): array
+    {
+        if ($request->boolean('remover_foto') && $aluno->foto_path) {
+            Storage::disk('public')->delete($aluno->foto_path);
+            $data['foto_path'] = null;
+        }
+
+        if ($request->hasFile('foto')) {
+            if ($aluno->foto_path) {
+                Storage::disk('public')->delete($aluno->foto_path);
+            }
+            $data['foto_path'] = $request->file('foto')->store('alunos/fotos', 'public');
+        }
+
+        unset($data['foto'], $data['remover_foto']);
+
+        return $data;
+    }
+
+    private function criarUtilizadorParaAluno(string $nome, ?string $emailPersonalizado = null, ?string $passwordPersonalizada = null): array
+    {
+        $password = !empty($passwordPersonalizada) ? $passwordPersonalizada : 'KasteloKarate';
+
+        if (!empty($emailPersonalizado)) {
+            $email = strtolower(trim($emailPersonalizado));
+        } else {
+            $baseSlug = Str::slug($nome, '.') ?: 'atleta';
+            $email = "{$baseSlug}@kastelo.pt";
+            $contador = 2;
+
+            while (User::where('email', $email)->exists()) {
+                $email = "{$baseSlug}{$contador}@kastelo.pt";
+                $contador++;
+            }
+        }
+
+        $user = User::create([
+            'name' => $nome,
+            'email' => $email,
+            'password' => Hash::make($password),
+            'role' => 'aluno',
+            'email_verified_at' => now(),
+        ]);
+
+        return [
+            'user' => $user,
+            'email' => $email,
+            'password' => $password,
+        ];
     }
 
     public function enviarWhatsappPedido(Request $request, PedidoExperimental $pedido)

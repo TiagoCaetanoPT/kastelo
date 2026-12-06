@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useToast } from '@/Composables/useToast';
+import FotoPreviewModal from '@/Components/Dojo/FotoPreviewModal.vue';
 
 const props = defineProps({
     alunos: { type: Array, default: () => [] },
@@ -16,6 +17,8 @@ const filtroPolo = ref(sessionStorage.getItem('kastelo_crm_polo') || 'Todos');
 const filtroFinanceiro = ref(sessionStorage.getItem('kastelo_crm_financeiro') || 'Todos');
 const filtroEscalao = ref(sessionStorage.getItem('kastelo_crm_escalao') || 'Todos');
 
+const fotoAmpliada = ref(null);
+
 watch(pesquisa, (val) => sessionStorage.setItem('kastelo_crm_pesquisa', val));
 watch(filtroPolo, (val) => sessionStorage.setItem('kastelo_crm_polo', val));
 watch(filtroFinanceiro, (val) => sessionStorage.setItem('kastelo_crm_financeiro', val));
@@ -27,6 +30,15 @@ const temFiltrosAtivos = computed(() =>
     filtroFinanceiro.value !== 'Todos' ||
     filtroEscalao.value !== 'Todos'
 );
+
+function abrirFotoAmpliada(aluno) {
+    if (!aluno?.foto_url) return;
+    fotoAmpliada.value = {
+        url: aluno.foto_url,
+        nome: aluno.nome,
+        subtitulo: `${aluno.polo || ''} • ${aluno.escalao || ''} • ${aluno.graduacao || ''}`,
+    };
+}
 
 function limparFiltros() {
     pesquisa.value = '';
@@ -249,8 +261,18 @@ function desativarAluno(aluno) {
                             <td class="py-3.5 px-4">
                                 <div class="flex items-center gap-3">
                                     <div
-                                        class="w-9 h-9 rounded-xl bg-obsidian text-white font-display font-bold text-xs flex items-center justify-center shrink-0 group-hover:bg-crimson transition">
-                                        {{ iniciais(a.nome) }}
+                                        @click.stop="a.foto_url ? abrirFotoAmpliada(a) : $emit('abrir-aluno', a.id)"
+                                        :title="a.foto_url ? 'Clique para ampliar fotografia' : ''"
+                                        :class="a.foto_url ? 'cursor-zoom-in ring-offset-1 hover:ring-2 hover:ring-crimson' : ''"
+                                        class="relative w-10 h-10 rounded-xl bg-obsidian text-white font-display font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden border border-gray-200 transition"
+                                    >
+                                        <img
+                                            v-if="a.foto_url"
+                                            :src="a.foto_url"
+                                            :alt="a.nome"
+                                            class="w-full h-full object-cover"
+                                        />
+                                        <span v-else>{{ iniciais(a.nome) }}</span>
                                     </div>
                                     <div>
                                         <div class="flex items-center gap-2">
@@ -329,8 +351,19 @@ function desativarAluno(aluno) {
                     <div class="flex items-start justify-between gap-3">
                         <div class="flex items-center gap-3">
                             <div
-                                class="w-9 h-9 rounded-xl bg-obsidian text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
-                                {{ iniciais(a.nome) }}
+                                @click.stop="a.foto_url ? abrirFotoAmpliada(a) : $emit('abrir-aluno', a.id)"
+                                :title="a.foto_url ? 'Clique para ampliar fotografia' : ''"
+                                :class="a.foto_url ? 'cursor-zoom-in ring-offset-1 hover:ring-2 hover:ring-crimson' : ''"
+                                class="relative w-10 h-10 rounded-xl bg-obsidian text-white font-display font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden border border-gray-200 transition"
+                            >
+                                <img
+                                    v-if="a.foto_url"
+                                    :src="a.foto_url"
+                                    :alt="a.nome"
+                                    class="w-full h-full object-cover"
+                                />
+                                <span v-else>{{ iniciais(a.nome) }}</span>
+                            
                             </div>
                             <div>
                                 <p class="font-bold text-sm text-obsidian">{{ a.nome }}</p>
@@ -366,4 +399,12 @@ function desativarAluno(aluno) {
             </div>
         </template>
     </div>
+
+    <FotoPreviewModal
+        :aberto="Boolean(fotoAmpliada)"
+        :foto-url="fotoAmpliada?.url"
+        :nome="fotoAmpliada?.nome"
+        :subtitulo="fotoAmpliada?.subtitulo"
+        @fechar="fotoAmpliada = null"
+    />
 </template>

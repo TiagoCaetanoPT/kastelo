@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useToast } from '@/Composables/useToast';
 import CampoEditavelInline from './CampoEditavelInline.vue';
+import FotoPreviewModal from './FotoPreviewModal.vue';
 
 const props = defineProps({
     aluno: { type: Object, default: null },
@@ -32,6 +33,8 @@ watch(
         mesParaIsentar.value = null;
     }
 );
+
+const fotoAmpliadaAberta = ref(false);
 
 const iniciais = computed(() => {
     const nome = props.aluno?.nome;
@@ -202,9 +205,19 @@ function enviarReciboPdf(event) {
             <div class="bg-obsidian text-white p-6 space-y-4 shrink-0">
                 <div class="flex items-start justify-between gap-4">
                     <div class="flex items-center gap-4 min-w-0 flex-1">
-                        <div
-                            class="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center font-display font-bold text-lg text-stoneGold shrink-0">
-                            {{ iniciais }}
+                        <div 
+                            @click="aluno.foto_url && (fotoAmpliadaAberta = true)"
+                            :title="aluno.foto_url ? 'Clique para ampliar fotografia' : ''"
+                            :class="aluno.foto_url ? 'cursor-zoom-in hover:ring-2 hover:ring-stoneGold' : ''"
+                            class="w-10 h-10 rounded-xl bg-obsidian text-white font-display font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden border border-gray-200 group-hover:border-crimson transition"
+                        >
+                            <img
+                                v-if="aluno.foto_url"
+                                :src="aluno.foto_url"
+                                :alt="aluno.nome"
+                                class="w-full h-full object-cover"
+                            />
+                            <span v-else>{{ iniciais }}</span>
                         </div>
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
@@ -870,4 +883,13 @@ function enviarReciboPdf(event) {
             </div>
         </div>
     </div>
+
+
+    <FotoPreviewModal
+        :aberto="fotoAmpliadaAberta"
+        :foto-url="aluno?.foto_url"
+        :nome="aluno?.nome"
+        :subtitulo="`${aluno?.polo || ''} • ${aluno?.escalao || ''} • ${aluno?.graduacao || ''}`"
+        @fechar="fotoAmpliadaAberta = false"
+    />
 </template>

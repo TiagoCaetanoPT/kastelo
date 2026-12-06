@@ -134,19 +134,22 @@ class FinanceiroController extends Controller
         $user = $request->user();
 
         $autorizado = in_array($user->role, ['diretor', 'administrativo'])
-            || ($user->role === 'aluno' && $pagamento->aluno && $pagamento->aluno->user_id === $user->id);
+            || ($user->role === 'aluno' && $pagamento->aluno && (int) $pagamento->aluno->user_id === (int) $user->id);
 
         abort_unless($autorizado, 403, 'Sem permissão para aceder a este recibo.');
-        abort_unless($pagamento->recibo_pdf_path && Storage::disk('local')->exists($pagamento->recibo_pdf_path), 404, 'Ficheiro PDF não encontrado.');
 
-        $nomeDownload = sprintf(
-            'Recibo_Kastelo_%02d_%04d_%s.pdf',
+        $caminho = $pagamento->recibo_pdf_path ?? $pagamento->recibo_path;
+
+        abort_unless($caminho && Storage::disk('local')->exists($caminho), 404, 'Ficheiro PDF não encontrado.');
+
+        $nomeFicheiro = sprintf(
+            'Fatura_Recibo_Kastelo_%02d_%04d_%s.pdf',
             $pagamento->mes,
             $pagamento->ano,
-            Str::slug($pagamento->aluno->nome ?? 'atleta')
+            \Illuminate\Support\Str::slug($pagamento->aluno->nome ?? 'atleta')
         );
 
-        return Storage::disk('local')->response($pagamento->recibo_pdf_path, $nomeDownload, [
+        return Storage::disk('local')->response($caminho, $nomeFicheiro, [
             'Content-Type' => 'application/pdf',
         ]);
     }

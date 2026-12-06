@@ -18,6 +18,8 @@ const abaAtiva = ref('desportivo'); // 'desportivo' | 'pessoal' | 'morada' | 'fi
 const poloPadraoId = computed(() => props.polos[0]?.id ?? null);
 const graduacaoPadraoId = computed(() => props.graduacoes[0]?.id ?? null);
 
+const previewFoto = ref(null);
+
 const form = useForm({
     nome: '',
     genero: 'Masculino',
@@ -51,6 +53,8 @@ const form = useForm({
     notas_tecnicas: '',
     criar_acesso_email: '',
     criar_acesso_pass: '',
+    foto: null,
+    remover_foto: false,
 });
 
 // Graduação atualmente selecionada (para pré-visualização da cor do cinto)
@@ -173,6 +177,9 @@ watch(
             form.notas_tecnicas = aluno.notas_tecnicas ?? '';
             form.criar_acesso_email = aluno.user?.email ?? '';
             form.criar_acesso_pass = '';
+            form.foto = null;
+            form.remover_foto = false;
+            previewFoto.value = aluno.foto_url || null;
         } else {
             form.reset();
             form.genero = 'Masculino';
@@ -185,6 +192,9 @@ watch(
             form.seguro_estado = 'Pendente';
             form.apto_exame = false;
             form.faturacao_diferente = false;
+            form.foto = null;
+            form.remover_foto = false;
+            previewFoto.value = null;
         }
     },
     { immediate: true }
@@ -192,6 +202,7 @@ watch(
 
 function submeter() {
     const opcoes = {
+        forceFormData: true,
         preserveScroll: true,
         onSuccess: () => emit('fechar'),
         onError: () => {
@@ -208,6 +219,20 @@ function submeter() {
         form.post(route('alunos.store'), opcoes);
     }
 }
+
+function selecionarFoto(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    form.foto = file;
+    form.remover_foto = false;
+    previewFoto.value = URL.createObjectURL(file);
+}
+
+function removerFotoAtual() {
+    form.foto = null;
+    form.remover_foto = true;
+    previewFoto.value = null;
+}
 </script>
 
 <template>
@@ -220,7 +245,13 @@ function submeter() {
                 <div class="flex items-center gap-3.5">
                     <!-- Avatar / Iniciais -->
                     <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center font-display font-bold text-sm text-stoneGold shrink-0">
-                        {{ (form.nome || 'NP').slice(0, 2).toUpperCase() }}
+                        <img
+                            v-if="aluno && aluno.foto_url"
+                            :src="aluno.foto_url"
+                            :alt="aluno.nome"
+                            class="w-full h-full object-cover"
+                        />
+                        <span v-else>{{ (form.nome || 'NP').slice(0, 2).toUpperCase() }}</span>
                     </div>
                     <div>
                         <div class="flex items-center gap-2">
@@ -362,6 +393,32 @@ function submeter() {
                      ABA 2: IDENTIFICAÇÃO & ENCARREGADO DE EDUCAÇÃO
                      ========================================================= -->
                 <div v-if="canAdmin" v-show="abaAtiva === 'pessoal'" class="space-y-5">
+                    <div class="flex items-center gap-4 p-3.5 rounded-xl bg-gray-50 border border-gray-200">
+                        <div class="w-16 h-16 rounded-2xl bg-obsidian text-white flex items-center justify-center overflow-hidden shrink-0 border border-gray-300">
+                            <img v-if="previewFoto" :src="previewFoto" alt="Foto do aluno" class="w-full h-full object-cover" />
+                            <span v-else class="font-display font-bold text-sm text-stoneGold">FOTO</span>
+                        </div>
+                    
+                        <div class="space-y-1.5">
+                            <p class="text-xs font-bold text-obsidian">Fotografia do Praticante</p>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-xs font-semibold text-obsidian cursor-pointer transition">
+                                    {{ previewFoto ? 'Alterar foto' : 'Carregar foto' }}
+                                    <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="selecionarFoto" />
+                                </label>
+                                <button
+                                    v-if="previewFoto"
+                                    type="button"
+                                    @click="removerFotoAtual"
+                                    class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-crimson hover:bg-red-50 transition cursor-pointer"
+                                >
+                                    Remover
+                                </button>
+                            </div>
+                            <p class="text-[11px] text-gray-400">JPG, PNG ou WebP até 3 MB.</p>
+                        </div>
+                    </div>
+
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div class="sm:col-span-2">
                             <label class="block font-bold text-gray-700 mb-1.5">Nome Completo *</label>
