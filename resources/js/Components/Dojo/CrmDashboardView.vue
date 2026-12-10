@@ -12,6 +12,7 @@ import WhatsappGruposTab from './WhatsappGruposTab.vue';
 import PolosTab from './PolosTab.vue';
 import GraduacoesTab from './GraduacoesTab.vue';
 import AssiduidadeAnalyticsTab from './AssiduidadeAnalyticsTab.vue';
+import CrmEventosTab from './CrmEventosTab.vue';
 
 const props = defineProps({
     role: String,
@@ -23,7 +24,10 @@ const props = defineProps({
     polos: { type: Array, default: () => [] },
     graduacoes: { type: Array, default: () => [] },
     presencasHistorico: { type: Array, default: () => [] },
+    eventos: { type: Array, default: () => [] },
 });
+
+const canAdmin = computed(() => ['diretor', 'administrativo'].includes(props.role));
 
 defineEmits(['novo-aluno', 'editar-aluno', 'ir-operacional']);
 
@@ -32,6 +36,7 @@ const secoesValidas = [
     'leads',
     'praticantes',
     'financeiro',
+    'eventos',
     'inativos',
     'assiduidade',
     'whatsapp',
@@ -103,6 +108,13 @@ const alunoDrawer = computed(() => {
                     @abrir-aluno="alunoSelecionadoId = $event"
                 />
 
+                <CrmEventosTab
+                    v-else-if="secaoAtiva === 'eventos'"
+                    :eventos="eventos"
+                    :alunos="alunos"
+                    :can-tech="canTech"
+                />
+
                 <CrmInativosTab
                     v-else-if="secaoAtiva === 'inativos'"
                     :alunos-inativos="alunosInativos"
@@ -140,7 +152,10 @@ const alunoDrawer = computed(() => {
 
         <CrmAlunoDrawer
             :aluno="alunoDrawer"
+            :can-admin="canAdmin"
             :can-tech="canTech"
+            :polos="polos"
+            :graduacoes="graduacoes"
             @fechar="alunoSelecionadoId = null"
             @editar="(al) => { alunoSelecionadoId = null; $emit('editar-aluno', al); }"
         />

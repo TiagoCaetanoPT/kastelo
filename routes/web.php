@@ -9,6 +9,7 @@ use App\Http\Controllers\PoloController;
 use App\Http\Controllers\PublicoController;
 use App\Http\Controllers\TreinoController;
 use App\Http\Controllers\WhatsappController;
+use App\Http\Controllers\EventoController;
 use Illuminate\Support\Facades\Route;
 
 // =========================================================================
@@ -33,12 +34,27 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::match(['post', 'patch'], '/meu-perfil', [PerfilController::class, 'updateMeuPerfil'])->name('meu-perfil.update');
     Route::put('/minha-password', [PerfilController::class, 'updateMinhaPassword'])->name('minha-password.update');
     Route::get('/pagamentos/{pagamento}/recibo', [FinanceiroController::class, 'downloadReciboPdf'])->name('pagamentos.recibo.download');
+    Route::get('/alunos/{aluno}/exames/{exame}/diploma', [AlunoController::class, 'diplomaExame'])->name('alunos.exames.diploma');
+
+    // Eventos & Convocatórias (Staff)
+    Route::post('/eventos', [EventoController::class, 'store'])->name('eventos.store');
+    Route::put('/eventos/{evento}', [EventoController::class, 'update'])->name('eventos.update');
+    Route::delete('/eventos/{evento}', [EventoController::class, 'destroy'])->name('eventos.destroy');
+    Route::post('/eventos/{evento}/convocar', [EventoController::class, 'convocarAlunos'])->name('eventos.convocar');
+    Route::get('/eventos/{evento}/exportar-fnkp', [EventoController::class, 'exportarFnkp'])->name('eventos.exportar-fnkp');
+
+    Route::patch('/convocatorias/{convocatoria}', [EventoController::class, 'atualizarConvocatoria'])->name('convocatorias.update');
+    Route::delete('/convocatorias/{convocatoria}', [EventoController::class, 'removerConvocatoria'])->name('convocatorias.destroy');
+    // Resposta do Atleta no Portal
+    Route::patch('/convocatorias/{convocatoria}/responder', [EventoController::class, 'responderAtleta'])->name('convocatorias.responder');
 
     // =====================================================================
     // 2. EQUIPA TÉCNICA + DIRETOR + ADMIN (Edição da ficha do atleta)
     // =====================================================================
     Route::middleware('role:diretor,administrativo,treinador')->group(function () {
         Route::put('/alunos/{aluno}', [AlunoController::class, 'update'])->name('alunos.update');
+        Route::post('/alunos/{aluno}/exames', [AlunoController::class, 'storeExame'])->name('alunos.exames.store');
+        Route::delete('/alunos/{aluno}/exames/{exame}', [AlunoController::class, 'destroyExame'])->name('alunos.exames.destroy');
     });
 
     // =====================================================================

@@ -23,8 +23,16 @@ class DojoController extends Controller
         $role = $user->role;
 
         if ($role === 'aluno') {
-            $meuPerfil = Aluno::with(['presencas', 'pagamentos', 'poloRelacao', 'graduacaoRelacao'])
-                ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
+            $relacoesAluno = ['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao', 'examesGraduacao.graduacao'];
+
+            if (Schema::hasTable('convocatorias') && Schema::hasTable('eventos')) {
+                $relacoesAluno['convocatorias'] = fn($q) => $q->whereHas('evento')
+                    ->with('evento')
+                    ->orderByDesc('id');
+            }
+
+            $meuPerfil = Aluno::with($relacoesAluno)
+                ->withCount(['presencas as presencas_count' => fn($q) => $q->where('estado', 'Presente')])
                 ->withCount('presencas as sessoes_registadas')
                 ->where('user_id', $user->id)
                 ->first();
@@ -55,15 +63,15 @@ class DojoController extends Controller
         $canTech = $isDiretor || $role === 'treinador';
 
         $camposOcultos = [];
-        if (! $canTech) {
+        if (!$canTech) {
             $camposOcultos[] = 'notas_tecnicas';
         }
-        if (! $canAdmin) {
+        if (!$canAdmin) {
             $camposOcultos[] = 'notas_administrativas';
         }
 
-        $alunos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao'])
-            ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
+        $alunos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao', 'examesGraduacao.graduacao'])
+            ->withCount(['presencas as presencas_count' => fn($q) => $q->where('estado', 'Presente')])
             ->withCount('presencas as sessoes_registadas')
             ->where('ativo', true)
             ->orderBy('nome')
@@ -73,8 +81,8 @@ class DojoController extends Controller
         $alunosInativos = [];
         $pedidos = [];
         if ($canAdmin) {
-            $alunosInativos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao'])
-                ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
+            $alunosInativos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao', 'examesGraduacao.graduacao'])
+                ->withCount(['presencas as presencas_count' => fn($q) => $q->where('estado', 'Presente')])
                 ->where('ativo', false)
                 ->orderByDesc('updated_at')
                 ->get()
@@ -91,6 +99,7 @@ class DojoController extends Controller
         $planos = [];
         $sessoesTreino = [];
         $presencasHistorico = [];
+        $eventos = [];
 
         if ($canTech || $canAdmin) {
             $presencasDia = Presenca::whereDate('data_treino', $dataFiltro)
@@ -111,7 +120,7 @@ class DojoController extends Controller
                     ->orderByDesc('data_treino')
                     ->orderByDesc('id')
                     ->get()
-                    ->map(fn ($s) => [
+                    ->map(fn($s) => [
                         'id' => $s->id,
                         'data_treino' => optional($s->data_treino)->format('Y-m-d') ?? substr((string) $s->data_treino, 0, 10),
                         'polo_id' => $s->polo_id,
@@ -128,7 +137,7 @@ class DojoController extends Controller
                     ->distinct()
                     ->orderByDesc('data_treino')
                     ->get()
-                    ->map(fn ($s) => [
+                    ->map(fn($s) => [
                         'data_treino' => substr((string) $s->data_treino, 0, 10),
                         'polo_id' => $s->polo_id,
                         'polo' => $polosNomePorId[$s->polo_id] ?? '',
@@ -145,7 +154,7 @@ class DojoController extends Controller
                 ->orderByDesc('data_treino')
                 ->orderByDesc('id')
                 ->get($colunasPresencas)
-                ->map(fn ($p) => [
+                ->map(fn($p) => [
                     'id' => $p->id,
                     'aluno_id' => $p->aluno_id,
                     'polo_id' => $p->polo_id,
@@ -154,6 +163,12 @@ class DojoController extends Controller
                     'data_treino' => substr((string) $p->data_treino, 0, 10),
                     'estado' => $p->estado,
                 ]);
+
+            if (Schema::hasTable('eventos')) {
+                $eventos = \App\Models\Evento::with(['convocatorias.aluno.graduacaoRelacao'])
+                    ->orderByDesc('data_inicio')
+                    ->get();
+            }
         }
 
         return Inertia::render('Dashboard', [
@@ -172,6 +187,7 @@ class DojoController extends Controller
             'sessoesTreino' => $sessoesTreino,
             'presencasHistorico' => $presencasHistorico,
             'pedidos' => $pedidos,
+            'eventos' => $eventos,
             'dataFiltro' => $dataFiltro,
             'whatsappGrupos' => WhatsappGrupo::orderBy('nome')->get(),
             'polos' => Polo::orderBy('ordem')->orderBy('nome')->get(),
@@ -185,7 +201,7 @@ class DojoController extends Controller
 
         $alunos = Aluno::with(['pagamentos', 'poloRelacao', 'graduacaoRelacao'])
             ->where('ativo', true)
-            ->withCount(['presencas as total_presencas' => fn ($q) => $q->where('estado', 'Presente')])
+            ->withCount(['presencas as total_presencas' => fn($q) => $q->where('estado', 'Presente')])
             ->orderBy('nome')
             ->get();
 

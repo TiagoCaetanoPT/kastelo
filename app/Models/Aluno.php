@@ -7,9 +7,11 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Aluno extends Model
 {
+    use SoftDeletes;
     protected $fillable = [
         'user_id',
         'nome',
@@ -46,6 +48,7 @@ class Aluno extends Model
         'foto_path',
         'ativo',
         'polo_id',
+        'proximo_exame_previsto',
     ];
 
     protected $casts = [
@@ -55,6 +58,7 @@ class Aluno extends Model
         'isento_mensalidade' => 'boolean',
         'mensalidade_valor' => 'decimal:2',
         'data_inicio_cobranca' => 'date',
+        'proximo_exame_previsto' => 'date:Y-m-d',
     ];
 
     protected $appends = [
@@ -67,6 +71,9 @@ class Aluno extends Model
         'polo',
         'graduacao',
         'foto_url',
+        'idade',
+        'escalao_fnkp',
+        'treinos_desde_ultimo_exame',
     ];
 
     public function user(): BelongsTo
@@ -196,5 +203,63 @@ class Aluno extends Model
 
             return asset('storage/' . $caminhoLimpo);
         });
+    }
+
+    public function examesGraduacao()
+    {
+        return $this->hasMany(ExameGraduacao::class, 'aluno_id')->orderByDesc('data_exame');
+    }
+
+    public function getIdadeAttribute(): ?int
+    {
+        return $this->data_nascimento ? \Carbon\Carbon::parse($this->data_nascimento)->age : null;
+    }
+
+    /**
+     * Escalão competitivo oficial FNK-P (Época 2026/2027 - Campeonato Nacional)
+     */
+    public function getEscalaoFnkpAttribute(): string
+    {
+        if (!$this->data_nascimento) {
+            return 'Sem data nasc.';
+        }
+
+        $dt = \Carbon\Carbon::parse($this->data_nascimento)->format('Y-m-d');
+
+        if ($dt > '2017-05-16')
+            return 'Infantil';
+        if ($dt >= '2015-05-16' && $dt <= '2017-05-15')
+            return 'Iniciado';
+        if ($dt >= '2013-02-06' && $dt <= '2015-05-15')
+            return 'Juvenil';
+        if ($dt >= '2011-02-06' && $dt <= '2013-02-05')
+            return 'Cadete';
+        if ($dt >= '2009-02-06' && $dt <= '2011-02-05')
+            return 'Júnior';
+        if ($dt >= '2006-02-06' && $dt <= '2009-02-05')
+            return 'Sub-21';
+
+        return 'Sénior';
+    }
+
+    public function getTreinosDesdeUltimoExameAttribute(): int
+    {
+        $ultimoExameAprovado = $this->examesGraduacao()
+            ->whereIn('resultado', ['Aprovado', 'Aprovado com Mérito'])
+            ->orderByDesc('data_exame')
+            ->first();
+
+        $query = $this->presencas()->where('estado', 'Presente');
+
+        if ($ultimoExameAprovado) {
+            $query->whereDate('data_treino', '>', $ultimoExameAprovado->data_exame);
+        }
+
+        return $query->count();
+    }
+
+    public function convocatorias()
+    {
+        return $this->hasMany(Convocatoria::class);
     }
 }

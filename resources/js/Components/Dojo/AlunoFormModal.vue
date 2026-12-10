@@ -55,6 +55,7 @@ const form = useForm({
     criar_acesso_pass: '',
     foto: null,
     remover_foto: false,
+    proximo_exame_previsto: props.aluno?.proximo_exame_previsto ?? '',
 });
 
 // Graduação atualmente selecionada (para pré-visualização da cor do cinto)

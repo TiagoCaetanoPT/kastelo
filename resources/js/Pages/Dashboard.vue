@@ -27,6 +27,7 @@ const props = defineProps({
     sessoesMes: { type: Number, default: 0 },
     planos: { type: Array, default: () => [] },
     pedidos: { type: Array, default: () => [] },
+    eventos: { type: Array, default: () => [] },
     dataFiltro: String,
     whatsappGrupos: { type: Array, default: () => [] },
     polos: { type: Array, default: () => [] },
@@ -185,6 +186,7 @@ const kpis = computed(() => {
             :alunos="alunos"
             :alunos-inativos="alunosInativos"
             :pedidos="pedidos"
+            :eventos="eventos"
             :can-tech="canTech"
             :whatsapp-grupos="whatsappGrupos"
             :polos="polos"

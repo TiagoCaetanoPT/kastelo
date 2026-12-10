@@ -16,6 +16,7 @@ const pesquisa = ref(sessionStorage.getItem('kastelo_crm_pesquisa') || '');
 const filtroPolo = ref(sessionStorage.getItem('kastelo_crm_polo') || 'Todos');
 const filtroFinanceiro = ref(sessionStorage.getItem('kastelo_crm_financeiro') || 'Todos');
 const filtroEscalao = ref(sessionStorage.getItem('kastelo_crm_escalao') || 'Todos');
+const filtroExame = ref('todos'); // 'todos' | 'aptos' | 'agendados'
 
 const fotoAmpliada = ref(null);
 
@@ -72,6 +73,8 @@ const contadoresFin = computed(() => ({
 
 const alunosFiltrados = computed(() => {
     if (filtroFinanceiro.value === 'Todos') return baseSemFiltroFinanceiro.value;
+    if (filtroExame.value === 'aptos' && !a.apto_exame) return false;
+    if (filtroExame.value === 'agendados' && !a.proximo_exame_previsto) return false;
     return baseSemFiltroFinanceiro.value.filter((a) => a.mensalidade_estado === filtroFinanceiro.value);
 });
 
@@ -162,6 +165,7 @@ function desativarAluno(aluno) {
                     </button>
                 </div>
 
+                
                 <div class="sm:col-span-3">
                     <select v-model="filtroPolo"
                         class="w-full px-3 py-2.5 rounded-xl border border-gray-300 bg-white text-xs font-medium focus:border-obsidian focus:outline-none">
@@ -180,6 +184,15 @@ function desativarAluno(aluno) {
                         <option value="Adultos (+14)">Adultos (+14)</option>
                         <option value="Competição">Competição</option>
                         <option value="Escolas / ATL">Escolas / ATL</option>
+                    </select>
+                </div>
+
+                <div class="sm:col-span-3">
+                    <select v-model="filtroExame"
+                        class="w-full px-3 py-2.5 rounded-xl border border-gray-300 bg-white text-xs font-medium focus:border-obsidian focus:outline-none">
+                        <option value="todos">Exames: Todos os Alunos</option>
+                        <option value="aptos">★ Aptos para Exame</option>
+                        <option value="agendados">📅 Com Exame Previsto</option>
                     </select>
                 </div>
             </div>

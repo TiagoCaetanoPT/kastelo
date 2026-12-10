@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { router } from '@inertiajs/vue3';
+import { router, useForm } from '@inertiajs/vue3';
 import { useToast } from '@/Composables/useToast';
 import CampoEditavelInline from './CampoEditavelInline.vue';
 import FotoPreviewModal from './FotoPreviewModal.vue';
@@ -16,7 +16,7 @@ const props = defineProps({
 const emit = defineEmits(['fechar', 'editar']);
 const { mostrarFeedback } = useToast();
 
-const abaAtiva = ref('resumo'); // 'resumo' | 'financeiro' | 'notas'
+const abaAtiva = ref('resumo'); // 'resumo' | 'graduacoes' | 'financeiro' | 'notas'
 const ficheiroReciboInput = ref(null);
 const pagamentoUploadId = ref(null);
 const aGuardarCampo = ref(false);
@@ -26,11 +26,45 @@ const mesParaIsentar = ref(null);
 const motivoIsencao = ref('Atestado médico');
 const processandoIsencao = ref(false);
 
+// Formulário de registo de novo exame de graduação
+const formExame = useForm({
+    graduacao_id: '',
+    data_exame: new Date().toISOString().slice(0, 10),
+    resultado: 'Aprovado',
+    examinador: '',
+    observacoes: '',
+    nova_data_prevista: '',
+});
+
+const graduacoesAtivas = computed(() =>
+    props.graduacoes.filter((g) => g.ativo !== false)
+);
+
+function sugerirProximaGraduacao(alunoAtual) {
+    if (!alunoAtual || !props.graduacoes.length) return;
+    const lista = graduacoesAtivas.value.length ? graduacoesAtivas.value : props.graduacoes;
+    const idxAtual = lista.findIndex((g) => g.id === alunoAtual.graduacao_id);
+    const seguinte = idxAtual >= 0 ? (lista[idxAtual + 1] || lista[idxAtual]) : lista[0];
+    formExame.graduacao_id = seguinte?.id ?? '';
+}
+
 watch(
     () => props.aluno?.id,
     () => {
         abaAtiva.value = 'resumo';
         mesParaIsentar.value = null;
+        formExame.reset('examinador', 'observacoes', 'nova_data_prevista');
+        formExame.data_exame = new Date().toISOString().slice(0, 10);
+        formExame.resultado = 'Aprovado';
+        sugerirProximaGraduacao(props.aluno);
+    },
+    { immediate: true }
+);
+
+watch(
+    () => [props.aluno?.graduacao_id, props.graduacoes.length],
+    () => {
+        sugerirProximaGraduacao(props.aluno);
     }
 );
 
@@ -53,6 +87,20 @@ const idade = computed(() => {
     const m = hoje.getMonth() - nasc.getMonth();
     if (m < 0 || (m === 0 && hoje.getDate() < nasc.getDate())) anos--;
     return anos >= 0 ? anos : null;
+});
+
+const escalaoFnkpCalculado = computed(() => {
+    if (props.aluno?.escalao_fnkp) return props.aluno.escalao_fnkp;
+    if (!props.aluno?.data_nascimento) return '—';
+
+    const dt = String(props.aluno.data_nascimento).slice(0, 10);
+    if (dt > '2017-05-16') return 'Infantil';
+    if (dt >= '2015-05-16' && dt <= '2017-05-15') return 'Iniciado';
+    if (dt >= '2013-02-06' && dt <= '2015-05-15') return 'Juvenil';
+    if (dt >= '2011-02-06' && dt <= '2013-02-05') return 'Cadete';
+    if (dt >= '2009-02-06' && dt <= '2011-02-05') return 'Júnior';
+    if (dt >= '2006-02-06' && dt <= '2009-02-05') return 'Sub-21';
+    return 'Sénior';
 });
 
 const corCinto = computed(() => {
@@ -126,6 +174,34 @@ function guardarCampoInline(campo, novoValor) {
             },
         }
     );
+}
+
+function submeterNovoExame() {
+    if (!props.aluno?.id || !formExame.graduacao_id) return;
+
+    formExame.post(route('alunos.exames.store', props.aluno.id), {
+        preserveScroll: true,
+        onSuccess: () => {
+            mostrarFeedback('Exame registado no histórico do praticante!');
+            formExame.reset('observacoes', 'nova_data_prevista');
+        },
+        onError: (errors) => {
+            const primeiraMsg = Object.values(errors || {})[0];
+            mostrarFeedback(primeiraMsg || 'Erro ao registar o exame.', 'error');
+        },
+    });
+}
+
+function eliminarExame(exameId) {
+    if (!props.aluno?.id) return;
+    if (!confirm('Eliminar este registo de exame do histórico?')) return;
+
+    router.delete(route('alunos.exames.destroy', [props.aluno.id, exameId]), {
+        preserveScroll: true,
+        onSuccess: () => {
+            mostrarFeedback('Registo de exame eliminado.');
+        },
+    });
 }
 
 function liquidarMes(item) {
@@ -205,7 +281,7 @@ function enviarReciboPdf(event) {
             <div class="bg-obsidian text-white p-6 space-y-4 shrink-0">
                 <div class="flex items-start justify-between gap-4">
                     <div class="flex items-center gap-4 min-w-0 flex-1">
-                        <div 
+                        <div
                             @click="aluno.foto_url && (fotoAmpliadaAberta = true)"
                             :title="aluno.foto_url ? 'Clique para ampliar fotografia' : ''"
                             :class="aluno.foto_url ? 'cursor-zoom-in hover:ring-2 hover:ring-stoneGold' : ''"
@@ -228,6 +304,10 @@ function enviarReciboPdf(event) {
                                 </span>
                                 <span v-if="idade !== null" class="text-[11px] text-gray-300 font-medium">
                                     {{ idade }} anos
+                                </span>
+                                <span v-if="escalaoFnkpCalculado !== '—'"
+                                    class="px-2 py-0.5 rounded-md bg-crimson/20 text-red-200 border border-crimson/30 text-[10px] font-bold">
+                                    FNK-P: {{ escalaoFnkpCalculado }}
                                 </span>
                                 <button
                                     v-if="canTech || canAdmin"
@@ -295,7 +375,6 @@ function enviarReciboPdf(event) {
                             📞 Ligar
                         </a>
                     </div>
-                    
                 </div>
             </div>
 
@@ -344,18 +423,29 @@ function enviarReciboPdf(event) {
             </div>
 
             <!-- NAVEGAÇÃO POR SEPARADORES (TABS) -->
-            <div class="px-6 pt-3 bg-gray-50 border-b border-gray-200 flex items-center gap-2 shrink-0">
+            <div class="px-6 pt-3 bg-gray-50 border-b border-gray-200 flex items-center gap-2 overflow-x-auto shrink-0">
                 <button type="button" @click="abaAtiva = 'resumo'" :class="abaAtiva === 'resumo'
                     ? 'bg-white text-obsidian border-gray-200 border-b-white shadow-2xs'
                     : 'text-gray-500 hover:text-obsidian border-transparent'"
-                    class="px-4 py-2.5 rounded-t-xl border text-xs font-display font-bold transition cursor-pointer -mb-px">
+                    class="px-4 py-2.5 rounded-t-xl border text-xs font-display font-bold transition cursor-pointer -mb-px whitespace-nowrap">
                     Identificação & Contactos
+                </button>
+
+                <button type="button" @click="abaAtiva = 'graduacoes'" :class="abaAtiva === 'graduacoes'
+                    ? 'bg-white text-obsidian border-gray-200 border-b-white shadow-2xs'
+                    : 'text-gray-500 hover:text-obsidian border-transparent'"
+                    class="px-4 py-2.5 rounded-t-xl border text-xs font-display font-bold transition cursor-pointer -mb-px flex items-center gap-1.5 whitespace-nowrap">
+                    <span>Graduações & Exames</span>
+                    <span v-if="aluno.exames_graduacao?.length"
+                        class="px-1.5 py-0.2 rounded-full bg-obsidian text-stoneGold text-[10px]">
+                        {{ aluno.exames_graduacao.length }}
+                    </span>
                 </button>
 
                 <button type="button" @click="abaAtiva = 'financeiro'" :class="abaAtiva === 'financeiro'
                     ? 'bg-white text-obsidian border-gray-200 border-b-white shadow-2xs'
                     : 'text-gray-500 hover:text-obsidian border-transparent'"
-                    class="px-4 py-2.5 rounded-t-xl border text-xs font-display font-bold transition cursor-pointer -mb-px flex items-center gap-1.5">
+                    class="px-4 py-2.5 rounded-t-xl border text-xs font-display font-bold transition cursor-pointer -mb-px flex items-center gap-1.5 whitespace-nowrap">
                     <span>Quotas & Recibos</span>
                     <span v-if="aluno.meses_pendentes?.length"
                         class="px-1.5 py-0.2 rounded-full bg-crimson text-white text-[10px]">
@@ -366,7 +456,7 @@ function enviarReciboPdf(event) {
                 <button type="button" @click="abaAtiva = 'notas'" :class="abaAtiva === 'notas'
                     ? 'bg-white text-obsidian border-gray-200 border-b-white shadow-2xs'
                     : 'text-gray-500 hover:text-obsidian border-transparent'"
-                    class="px-4 py-2.5 rounded-t-xl border text-xs font-display font-bold transition cursor-pointer -mb-px">
+                    class="px-4 py-2.5 rounded-t-xl border text-xs font-display font-bold transition cursor-pointer -mb-px whitespace-nowrap">
                     Notas & Portal
                 </button>
             </div>
@@ -398,7 +488,7 @@ function enviarReciboPdf(event) {
                             </div>
 
                             <div>
-                                <span class="text-[10px] font-bold uppercase text-gray-400 block mb-0.5">Escalão</span>
+                                <span class="text-[10px] font-bold uppercase text-gray-400 block mb-0.5">Turma / Escalão</span>
                                 <div class="font-semibold text-obsidian">
                                     <CampoEditavelInline
                                         :model-value="aluno.escalao"
@@ -412,7 +502,7 @@ function enviarReciboPdf(event) {
                             </div>
 
                             <div>
-                                <span class="text-[10px] font-bold uppercase text-gray-400 block mb-0.5">Graduação</span>
+                                <span class="text-[10px] font-bold uppercase text-gray-400 block mb-0.5">Graduação Atual</span>
                                 <div class="font-semibold text-obsidian">
                                     <CampoEditavelInline
                                         :model-value="aluno.graduacao_id"
@@ -422,6 +512,28 @@ function enviarReciboPdf(event) {
                                         :editavel="(canAdmin || canTech) && opcoesGraduacoes.length > 0"
                                         :a-guardar="aGuardarCampo"
                                         @guardar="(val) => guardarCampoInline('graduacao_id', val)"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <span class="text-[10px] font-bold uppercase text-crimson block mb-0.5">Escalão FNK-P 26/27</span>
+                                <div class="font-display font-bold text-obsidian">
+                                    {{ escalaoFnkpCalculado }}
+                                    <span v-if="idade !== null" class="text-gray-500 font-normal">({{ idade }} anos)</span>
+                                </div>
+                            </div>
+
+                            <div class="sm:col-span-2">
+                                <span class="text-[10px] font-bold uppercase text-amber-700 block mb-0.5">Próx. Exame Previsto</span>
+                                <div class="font-semibold text-obsidian">
+                                    <CampoEditavelInline
+                                        :model-value="aluno.proximo_exame_previsto ? String(aluno.proximo_exame_previsto).slice(0, 10) : ''"
+                                        :valor-formatado="aluno.proximo_exame_previsto ? formatarData(aluno.proximo_exame_previsto) : 'Não agendado'"
+                                        tipo="date"
+                                        :editavel="canAdmin || canTech"
+                                        :a-guardar="aGuardarCampo"
+                                        @guardar="(val) => guardarCampoInline('proximo_exame_previsto', val)"
                                     />
                                 </div>
                             </div>
@@ -699,7 +811,171 @@ function enviarReciboPdf(event) {
                     </div>
                 </template>
 
-                <!-- ABA 2: QUOTAS & HISTÓRICO DE RECIBOS -->
+                <!-- ABA 2: GRADUAÇÕES, ESCALÃO COMPETITIVO & HISTÓRICO DE EXAMES -->
+                <template v-if="abaAtiva === 'graduacoes'">
+                    <!-- Cartão Resumo de Graduação & Escalão -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-2xl bg-offwhite border border-gray-200">
+                        <div>
+                            <span class="text-[10px] font-bold uppercase text-gray-400 block mb-1">Cinto Atual</span>
+                            <span class="inline-flex items-center gap-1.5 font-display font-bold text-sm text-obsidian">
+                                <span class="w-4 h-2 rounded-xs border border-gray-300" :style="{ backgroundColor: corCinto }"></span>
+                                {{ aluno.graduacao }}
+                            </span>
+                        </div>
+                    
+                        <div>
+                            <span class="text-[10px] font-bold uppercase text-emerald-700 block mb-1">Treinos no Cinto</span>
+                            <span class="font-display font-bold text-sm text-obsidian">
+                                {{ aluno.treinos_desde_ultimo_exame ?? 0 }} aulas
+                            </span>
+                        </div>
+                    
+                        <div>
+                            <span class="text-[10px] font-bold uppercase text-crimson block mb-1">Escalão FNK-P 26/27</span>
+                            <span class="font-display font-bold text-sm text-obsidian">
+                                {{ escalaoFnkpCalculado }}
+                            </span>
+                        </div>
+                    
+                        <div>
+                            <span class="text-[10px] font-bold uppercase text-amber-700 block mb-1">Data Prevista Exame</span>
+                            <div class="font-display font-bold text-sm text-obsidian">
+                                <CampoEditavelInline
+                                    :model-value="aluno.proximo_exame_previsto ? String(aluno.proximo_exame_previsto).slice(0, 10) : ''"
+                                    :valor-formatado="aluno.proximo_exame_previsto ? formatarData(aluno.proximo_exame_previsto) : 'Definir data'"
+                                    tipo="date"
+                                    :editavel="canAdmin || canTech"
+                                    :a-guardar="aGuardarCampo"
+                                    @guardar="(val) => guardarCampoInline('proximo_exame_previsto', val)"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Formulário para Registar Exame -->
+                    <form v-if="(canTech || canAdmin) && graduacoes.length" @submit.prevent="submeterNovoExame"
+                        class="p-4 rounded-2xl bg-gray-50 border border-gray-200 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="font-display font-bold text-xs uppercase tracking-wider text-obsidian">
+                                + Registar Exame de Graduação
+                            </span>
+                            <span class="text-[10px] text-gray-500">Atualiza o cinto se aprovado</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Graduação Avaliada *</label>
+                                <select v-model="formExame.graduacao_id" required
+                                    class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs font-semibold text-obsidian">
+                                    <option v-for="g in (graduacoesAtivas.length ? graduacoesAtivas : graduacoes)" :key="g.id" :value="g.id">
+                                        {{ g.nome }}
+                                    </option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Data do Exame *</label>
+                                <input v-model="formExame.data_exame" type="date" required
+                                    class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs text-obsidian">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Resultado *</label>
+                                <select v-model="formExame.resultado"
+                                    class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs font-semibold text-obsidian">
+                                    <option value="Aprovado">Aprovado (atualiza cinto)</option>
+                                    <option value="Aprovado com Mérito">Aprovado com Mérito</option>
+                                    <option value="Adiado">Adiado / Não Aprovado</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Examinador / Júri</label>
+                                <input v-model="formExame.examinador" type="text" placeholder="Ex: Sensei / Júri ANAM"
+                                    class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs text-obsidian">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Nova Data Prevista (Seguinte)</label>
+                                <input v-model="formExame.nova_data_prevista" type="date"
+                                    class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs text-obsidian">
+                            </div>
+
+                            <div>
+                                <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Observações Técnicas</label>
+                                <input v-model="formExame.observacoes" type="text" placeholder="Kihon, Kata ou Kumite..."
+                                    class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs text-obsidian">
+                            </div>
+                        </div>
+
+                        <button type="submit" :disabled="formExame.processing"
+                            class="w-full py-2.5 rounded-xl bg-crimson hover:bg-crimson-hover text-white font-display font-bold text-xs transition cursor-pointer">
+                            {{ formExame.processing ? 'A guardar...' : 'Guardar Exame no Histórico' }}
+                        </button>
+                    </form>
+
+                    <!-- Lista Cronológica de Exames Realizados -->
+                    <div class="space-y-2.5">
+                        <h3 class="font-display font-bold text-xs uppercase tracking-wider text-gray-400">
+                            Histórico de Exames Realizados ({{ aluno.exames_graduacao?.length || 0 }})
+                        </h3>
+
+                        <div v-if="!aluno.exames_graduacao?.length"
+                            class="p-8 text-center rounded-2xl border border-gray-200 bg-gray-50 text-gray-500">
+                            Ainda não existem exames registados no histórico deste praticante.
+                        </div>
+
+                        <div v-else class="divide-y divide-gray-100 rounded-2xl border border-gray-200 overflow-hidden">
+                            <div v-for="ex in aluno.exames_graduacao" :key="ex.id"
+                                class="p-3.5 flex items-center justify-between gap-3 hover:bg-gray-50">
+                                <div class="space-y-0.5">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="w-3.5 h-2 rounded-xs border border-gray-300"
+                                            :style="{ backgroundColor: ex.graduacao?.cor_hex || '#E2E8F0' }"></span>
+                                        <span class="font-display font-bold text-sm text-obsidian">
+                                            {{ ex.graduacao?.nome || 'Graduação' }}
+                                        </span>
+                                        <span
+                                            :class="ex.resultado === 'Adiado'
+                                                ? 'bg-red-100 text-red-700'
+                                                : (ex.resultado === 'Aprovado com Mérito'
+                                                    ? 'bg-amber-100 text-amber-800'
+                                                    : 'bg-emerald-100 text-emerald-800')"
+                                            class="px-2 py-0.5 rounded text-[10px] font-bold">
+                                            {{ ex.resultado }}
+                                        </span>
+                                    </div>
+                                    <p class="text-[11px] text-gray-500">
+                                        Data: <strong class="text-obsidian">{{ formatarData(ex.data_exame) }}</strong>
+                                        <span v-if="ex.examinador"> • Júri: {{ ex.examinador }}</span>
+                                        <span v-if="ex.observacoes"> • "{{ ex.observacoes }}"</span>
+                                    </p>
+                                </div>
+
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <a v-if="ex.resultado !== 'Adiado'"
+                                        :href="route('alunos.exames.diploma', [aluno.id, ex.id])"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="px-2.5 py-1 rounded-lg bg-obsidian hover:bg-stoneGold hover:text-obsidian text-white font-bold text-[10px] transition">
+                                        🎓 Diploma
+                                    </a>
+                                    <button v-if="canTech || canAdmin" type="button" @click="eliminarExame(ex.id)"
+                                        title="Eliminar registo"
+                                        class="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 font-bold transition cursor-pointer">
+                                        ✕
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- ABA 3: QUOTAS & HISTÓRICO DE RECIBOS -->
                 <template v-if="abaAtiva === 'financeiro'">
                     <input ref="ficheiroReciboInput" type="file" accept="application/pdf" class="hidden"
                         @change="enviarReciboPdf">
@@ -782,7 +1058,7 @@ function enviarReciboPdf(event) {
                     </div>
                 </template>
 
-                <!-- ABA 3: NOTAS & ACESSO PORTAL (EDITÁVEIS POR DUPLO CLIQUE) -->
+                <!-- ABA 4: NOTAS & ACESSO PORTAL (EDITÁVEIS POR DUPLO CLIQUE) -->
                 <template v-if="abaAtiva === 'notas'">
                     <div class="p-4 rounded-2xl bg-offwhite border border-gray-200/80 space-y-1">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
@@ -883,7 +1159,6 @@ function enviarReciboPdf(event) {
             </div>
         </div>
     </div>
-
 
     <FotoPreviewModal
         :aberto="fotoAmpliadaAberta"

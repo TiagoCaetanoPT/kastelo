@@ -5,6 +5,7 @@ const ITENS_MENU_PADRAO = [
     { id: 'leads', label: 'Pipeline de Leads', badgeType: 'leads' },
     { id: 'praticantes', label: 'Praticantes (360º)', badgeType: 'ativos' },
     { id: 'financeiro', label: 'Cobranças & Quotas', badgeType: 'pendentes' },
+    { id: 'eventos', label: 'Competições & Estágios', badgeType: null },
     { id: 'inativos', label: 'Arquivo Ex-Alunos', badgeType: 'inativos' },
     { id: 'whatsapp', label: 'Grupos WhatsApp', badgeType: null },
     { id: 'polos', label: 'Locais de Treino', badgeType: 'polos' },

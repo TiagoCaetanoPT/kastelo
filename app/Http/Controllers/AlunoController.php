@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class AlunoController extends Controller
 {
@@ -303,5 +304,72 @@ class AlunoController extends Controller
         }
 
         return back(303)->with('success', "Mensagem enviada para {$pedido->nome}!");
+    }
+
+    public function storeExame(Request $request, Aluno $aluno)
+    {
+        abort_unless(in_array($request->user()->role, ['diretor', 'treinador', 'administrativo']), 403);
+
+        $validated = $request->validate([
+            'graduacao_id' => ['required', 'integer', 'exists:graduacoes,id'],
+            'data_exame' => ['required', 'date'],
+            'resultado' => ['required', 'in:Aprovado,Aprovado com Mérito,Adiado'],
+            'examinador' => ['nullable', 'string', 'max:255'],
+            'observacoes' => ['nullable', 'string'],
+            'nova_data_prevista' => ['nullable', 'date'],
+        ]);
+
+        $aluno->examesGraduacao()->create([
+            'graduacao_id' => $validated['graduacao_id'],
+            'data_exame' => $validated['data_exame'],
+            'resultado' => $validated['resultado'],
+            'examinador' => $validated['examinador'] ?? null,
+            'observacoes' => $validated['observacoes'] ?? null,
+        ]);
+
+        // Atualiza automaticamente o cinto atual e a próxima data prevista se aprovado
+        if (in_array($validated['resultado'], ['Aprovado', 'Aprovado com Mérito'])) {
+            $aluno->update([
+                'graduacao_id' => $validated['graduacao_id'],
+                'proximo_exame_previsto' => $validated['nova_data_prevista'] ?? null,
+            ]);
+        }
+
+        return back(303)->with('success', 'Exame registado e graduação do praticante atualizada!');
+    }
+
+    public function destroyExame(Request $request, Aluno $aluno, \App\Models\ExameGraduacao $exame)
+    {
+        abort_unless(in_array($request->user()->role, ['diretor', 'treinador', 'administrativo']), 403);
+        abort_unless($exame->aluno_id === $aluno->id, 404);
+
+        $exame->delete();
+
+        return back(303)->with('success', 'Registo de exame eliminado do histórico.');
+    }
+
+    public function diplomaExame(Request $request, Aluno $aluno, \App\Models\ExameGraduacao $exame)
+    {
+        abort_unless($exame->aluno_id === $aluno->id, 404);
+        abort_if($exame->resultado === 'Adiado', 403, 'Apenas exames aprovados emitem diploma.');
+
+        $user = $request->user();
+        $isStaff = in_array($user->role, ['diretor', 'treinador', 'administrativo']);
+        $isProprioAluno = $aluno->user_id === $user->id;
+
+        abort_unless($isStaff || $isProprioAluno, 403);
+
+        $exame->load('graduacao');
+        $aluno->load('poloRelacao');
+
+        $pdf = Pdf::loadView('pdf.diploma-graduacao', [
+            'aluno' => $aluno,
+            'exame' => $exame,
+        ])->setPaper('a4', 'landscape');
+
+        $nomeFicheiro = 'Diploma_' . str($aluno->nome)->slug('_') . '_' . str($exame->graduacao->nome)->slug('_') . '.pdf';
+
+        // stream() abre o PDF diretamente no browser; download() força a transferência
+        return $pdf->stream($nomeFicheiro);
     }
 }

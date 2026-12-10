@@ -72,6 +72,7 @@ class UpdateAlunoRequest extends FormRequest
             'notas_administrativas'   => [...$opt, 'string'],
             'criar_acesso_email'      => [...$opt, 'email', 'unique:users,email,' . ($aluno?->user_id ?? 'NULL')],
             'criar_acesso_pass'       => [...$opt, 'string', 'min:8'],
+            'proximo_exame_previsto' => ['nullable', 'date'],
         ];
 
         if ($role === 'diretor') {
