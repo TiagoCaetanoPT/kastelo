@@ -87,6 +87,18 @@ const escalaoSugerido = computed(() => {
     return 'Adultos (+14)';
 });
 
+// Cálculo em tempo real do desconto e mensalidade final (considerando alterações no input de mensalidade base)
+const descontoAtivoPercent = computed(() => {
+    if (!props.aluno) return 0;
+    return Number(props.aluno.desconto_calculado ?? props.aluno.desconto_percentagem ?? 0);
+});
+
+const mensalidadeFinalCalculada = computed(() => {
+    const base = Number(form.mensalidade_valor || 0);
+    const desc = descontoAtivoPercent.value;
+    return Math.max(0, base * (1 - desc / 100));
+});
+
 // Definição das abas visíveis consoante permissões e indicadores de erro
 const abas = computed(() => {
     const lista = [
@@ -118,6 +130,7 @@ const abas = computed(() => {
             {
                 id: 'financeiro',
                 label: '4. Quotas & Portal',
+                badge: descontoAtivoPercent.value > 0 ? `-${descontoAtivoPercent.value.toFixed(0)}%` : null,
                 temErro: Boolean(
                     form.errors.mensalidade_valor ||
                     form.errors.seguro_estado ||
@@ -169,6 +182,7 @@ watch(
             form.escalao = aluno.escalao ?? 'Jovem (7-13)';
             form.polo_id = aluno.polo_id ?? poloPadraoId.value;
             form.graduacao_id = aluno.graduacao_id ?? graduacaoPadraoId.value;
+            form.valor = Number(aluno.mensalidade_final ?? aluno.mensalidade_valor ?? 30);
             form.mensalidade_valor = Number(aluno.mensalidade_valor ?? 30);
             form.mensalidade_estado = aluno.mensalidade_estado ?? 'Pendente';
             form.seguro_estado = aluno.seguro_estado ?? 'Pendente';
@@ -207,7 +221,6 @@ function submeter() {
         preserveScroll: true,
         onSuccess: () => emit('fechar'),
         onError: () => {
-            // Salta automaticamente para a primeira aba com erro de validação
             const primeiraComErro = abas.value.find((a) => a.temErro);
             if (primeiraComErro) abaAtiva.value = primeiraComErro.id;
         },
@@ -245,7 +258,7 @@ function removerFotoAtual() {
             <div class="px-6 py-4 bg-obsidian text-white flex items-center justify-between shrink-0">
                 <div class="flex items-center gap-3.5">
                     <!-- Avatar / Iniciais -->
-                    <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center font-display font-bold text-sm text-stoneGold shrink-0">
+                    <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center font-display font-bold text-sm text-stoneGold overflow-hidden shrink-0">
                         <img
                             v-if="aluno && aluno.foto_url"
                             :src="aluno.foto_url"
@@ -255,13 +268,17 @@ function removerFotoAtual() {
                         <span v-else>{{ (form.nome || 'NP').slice(0, 2).toUpperCase() }}</span>
                     </div>
                     <div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
                             <span class="text-[10px] font-bold uppercase tracking-[0.2em] text-stoneGold">
                                 {{ aluno ? 'Editar Ficha de Praticante' : 'Nova Inscrição no Dojo' }}
                             </span>
                             <span v-if="idadeCalculada !== null"
                                 class="px-2 py-0.5 rounded bg-white/10 text-[10px] font-semibold text-gray-200">
                                 {{ idadeCalculada }} anos
+                            </span>
+                            <span v-if="canAdmin && descontoAtivoPercent > 0"
+                                class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-bold text-emerald-300">
+                                Desconto -{{ descontoAtivoPercent.toFixed(0) }}% ({{ mensalidadeFinalCalculada.toFixed(2) }} €)
                             </span>
                         </div>
                         <h3 class="font-display font-bold text-lg text-white leading-tight">
@@ -284,6 +301,9 @@ function removerFotoAtual() {
                         : 'text-gray-500 hover:text-obsidian border-transparent hover:bg-gray-100/80'"
                     class="relative px-3.5 py-2.5 rounded-t-xl border text-xs font-display font-bold whitespace-nowrap transition cursor-pointer -mb-px flex items-center gap-2">
                     <span>{{ aba.label }}</span>
+                    <span v-if="aba.badge" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold leading-none">
+                        {{ aba.badge }}
+                    </span>
                     <span v-if="aba.temErro" class="w-2 h-2 rounded-full bg-crimson animate-pulse"></span>
                 </button>
             </div>
@@ -564,12 +584,12 @@ function removerFotoAtual() {
                 </div>
 
                 <!-- =========================================================
-                     ABA 4: QUOTAS, SEGURO & ACESSO PORTAL
+                     ABA 4: QUOTAS, DESCONTOS, INDICAÇÕES & ACESSO PORTAL
                      ========================================================= -->
                 <div v-if="canAdmin" v-show="abaAtiva === 'financeiro'" class="space-y-5">
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
-                            <label class="block font-bold text-gray-700 mb-1.5">Mensalidade (€) *</label>
+                            <label class="block font-bold text-gray-700 mb-1.5">Mensalidade Base (€) *</label>
                             <input v-model="form.mensalidade_valor" type="number" step="0.01" min="0" required
                                 class="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 font-display font-bold text-sm">
                         </div>
@@ -590,6 +610,105 @@ function removerFotoAtual() {
                                 <option value="Ativo">Ativo</option>
                                 <option value="Por Renovar">Por Renovar</option>
                             </select>
+                        </div>
+                    </div>
+
+                    <!-- PAINEL DE DESCONTO APLICADO, PADRINHO & AFILHADOS -->
+                    <div v-if="aluno" class="rounded-2xl border border-gray-200 bg-offwhite/70 p-4 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2.5">
+                            <div>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-crimson">Programa Traz um Amigo</span>
+                                <h4 class="font-display font-bold text-xs uppercase tracking-wider text-obsidian">
+                                    Desconto Aplicado, Padrinho & Afilhados
+                                </h4>
+                            </div>
+
+                            <span
+                                :class="descontoAtivoPercent > 0
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                    : 'bg-gray-100 text-gray-600 border-gray-200'"
+                                class="px-2.5 py-1 rounded-lg border text-[11px] font-bold"
+                            >
+                                Desconto Ativo: {{ descontoAtivoPercent.toFixed(0) }}%
+                            </span>
+                        </div>
+
+                        <!-- Cálculo Resumido da Mensalidade -->
+                        <div class="grid grid-cols-3 gap-2 bg-white p-3 rounded-xl border border-gray-200 text-center">
+                            <div>
+                                <span class="block text-[10px] font-bold uppercase text-gray-400">Quota Base</span>
+                                <span class="font-display font-bold text-sm text-obsidian mt-0.5 block">
+                                    {{ Number(form.mensalidade_valor || 0).toFixed(2) }} €
+                                </span>
+                            </div>
+                            <div class="border-x border-gray-100">
+                                <span class="block text-[10px] font-bold uppercase text-emerald-600">Desconto</span>
+                                <span class="font-display font-bold text-sm text-emerald-700 mt-0.5 block">
+                                    -{{ descontoAtivoPercent.toFixed(0) }}%
+                                    <span v-if="descontoAtivoPercent > 0" class="text-[10px] font-normal">
+                                        (-{{ (Number(form.mensalidade_valor || 0) - mensalidadeFinalCalculada).toFixed(2) }} €)
+                                    </span>
+                                </span>
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-bold uppercase text-gray-400">A Pagar / Mês</span>
+                                <span class="font-display font-bold text-sm text-obsidian mt-0.5 block">
+                                    {{ aluno.mensalidade_final }} €
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Padrinho (Quem indicou este aluno) -->
+                        <div class="bg-white px-3.5 py-2.5 rounded-xl border border-gray-200 flex items-center justify-between gap-2">
+                            <span class="font-bold text-gray-600">Padrinho (Quem indicou):</span>
+                            <span v-if="aluno.padrinho" class="inline-flex items-center gap-1.5 font-bold text-obsidian">
+                                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">🥋 Padrinho</span>
+                                {{ aluno.padrinho.nome }}
+                            </span>
+                            <span v-else class="text-gray-400 italic">Inscrição direta (sem padrinho)</span>
+                        </div>
+
+                        <!-- Afilhados (Amigos trazidos por este aluno) -->
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span class="font-bold text-gray-700">
+                                    Afilhados / Amigos Trazidos ({{ aluno.afilhados?.length || 0 }})
+                                </span>
+                                <span class="text-[11px] text-gray-500">
+                                    Ativos: <strong>{{ (aluno.afilhados || []).filter(a => a.ativo).length }}</strong> × 10%
+                                </span>
+                            </div>
+
+                            <div v-if="!aluno.afilhados || !aluno.afilhados.length"
+                                class="p-3 rounded-xl border border-dashed border-gray-300 bg-white text-center text-gray-400">
+                                Este praticante ainda não indicou nenhum amigo.
+                            </div>
+
+                            <ul v-else class="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white overflow-hidden">
+                                <li
+                                    v-for="af in aluno.afilhados"
+                                    :key="af.id"
+                                    class="px-3.5 py-2.5 flex items-center justify-between gap-2"
+                                >
+                                    <div>
+                                        <span class="font-bold text-obsidian block">{{ af.nome }}</span>
+                                        <span class="text-[11px] text-gray-500">
+                                            {{ af.polo_relacao?.nome || 'Polo não definido' }}
+                                            <span v-if="af.graduacao_relacao?.nome"> • {{ af.graduacao_relacao.nome }}</span>
+                                            <span v-if="af.created_at"> • Desde {{ new Date(af.created_at).toLocaleDateString('pt-PT') }}</span>
+                                        </span>
+                                    </div>
+
+                                    <span
+                                        :class="af.ativo
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : 'bg-red-100 text-crimson'"
+                                        class="px-2.5 py-0.5 rounded-md text-[10px] font-bold shrink-0"
+                                    >
+                                        {{ af.ativo ? 'Ativo (+10% desc.)' : 'Desistiu (0%)' }}
+                                    </span>
+                                </li>
+                            </ul>
                         </div>
                     </div>
 

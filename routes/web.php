@@ -35,6 +35,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('/minha-password', [PerfilController::class, 'updateMinhaPassword'])->name('minha-password.update');
     Route::get('/pagamentos/{pagamento}/recibo', [FinanceiroController::class, 'downloadReciboPdf'])->name('pagamentos.recibo.download');
     Route::get('/alunos/{aluno}/exames/{exame}/diploma', [AlunoController::class, 'diplomaExame'])->name('alunos.exames.diploma');
+    Route::post('/portal/indicar-amigo', [DojoController::class, 'indicarAmigo'])->name('portal.indicar-amigo');
 
     // Eventos & Convocatórias (Staff)
     Route::post('/eventos', [EventoController::class, 'store'])->name('eventos.store');

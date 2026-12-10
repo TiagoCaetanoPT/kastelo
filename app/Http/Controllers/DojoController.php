@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Aluno;
+use App\Models\Evento;
 use App\Models\Graduacao;
 use App\Models\PedidoExperimental;
 use App\Models\PlanoTreino;
@@ -23,7 +24,19 @@ class DojoController extends Controller
         $role = $user->role;
 
         if ($role === 'aluno') {
-            $relacoesAluno = ['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao', 'examesGraduacao.graduacao'];
+            $relacoesAluno = [
+                'user:id,email',
+                'pagamentos',
+                'poloRelacao',
+                'graduacaoRelacao',
+                'examesGraduacao.graduacao',
+            ];
+
+            if (Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+                $relacoesAluno[] = 'afilhados:id,indicado_por_aluno_id,nome,graduacao_id,polo_id,ativo,created_at';
+                $relacoesAluno[] = 'afilhados.graduacaoRelacao:id,nome';
+                $relacoesAluno[] = 'afilhados.poloRelacao:id,nome';
+            }
 
             if (Schema::hasTable('convocatorias') && Schema::hasTable('eventos')) {
                 $relacoesAluno['convocatorias'] = fn($q) => $q->whereHas('evento')
@@ -37,8 +50,18 @@ class DojoController extends Controller
                 ->where('user_id', $user->id)
                 ->first();
 
+            $convitesEnviados = [];
+            if ($meuPerfil && Schema::hasColumn('pedido_experimentals', 'padrinho_aluno_id')) {
+                $convitesEnviados = PedidoExperimental::with('poloRelacao:id,nome')
+                    ->where('padrinho_aluno_id', $meuPerfil->id)
+                    ->whereNotIn('estado', ['Convertido', 'Arquivado'])
+                    ->orderByDesc('id')
+                    ->get(['id', 'nome', 'polo_id', 'estado', 'created_at']);
+            }
+
             if ($meuPerfil) {
                 $meuPerfil->makeHidden(['notas_tecnicas', 'notas_administrativas']);
+                $meuPerfil->setAttribute('convites_enviados', $convitesEnviados);
             }
 
             return Inertia::render('Dashboard', [
@@ -70,7 +93,22 @@ class DojoController extends Controller
             $camposOcultos[] = 'notas_administrativas';
         }
 
-        $alunos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao', 'examesGraduacao.graduacao'])
+        $relacoesStaff = [
+            'user:id,email',
+            'pagamentos',
+            'poloRelacao',
+            'graduacaoRelacao',
+            'examesGraduacao.graduacao',
+        ];
+
+        if (Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+            $relacoesStaff[] = 'padrinho:id,nome,telefone';
+            $relacoesStaff[] = 'afilhados:id,indicado_por_aluno_id,nome,polo_id,graduacao_id,ativo,created_at';
+            $relacoesStaff[] = 'afilhados.poloRelacao:id,nome';
+            $relacoesStaff[] = 'afilhados.graduacaoRelacao:id,nome';
+        }
+
+        $alunos = Aluno::with($relacoesStaff)
             ->withCount(['presencas as presencas_count' => fn($q) => $q->where('estado', 'Presente')])
             ->withCount('presencas as sessoes_registadas')
             ->where('ativo', true)
@@ -88,7 +126,12 @@ class DojoController extends Controller
                 ->get()
                 ->makeHidden($camposOcultos);
 
-            $pedidos = PedidoExperimental::with('poloRelacao')
+            $relacoesPedidos = ['poloRelacao'];
+            if (Schema::hasColumn('pedido_experimentals', 'padrinho_aluno_id')) {
+                $relacoesPedidos[] = 'padrinho:id,nome';
+            }
+
+            $pedidos = PedidoExperimental::with($relacoesPedidos)
                 ->whereNotIn('estado', ['Convertido', 'Arquivado'])
                 ->orderByDesc('id')
                 ->get();
@@ -112,7 +155,6 @@ class DojoController extends Controller
                 ->count(DB::raw("CONCAT(data_treino, '-', COALESCE(polo_id, 0))"));
 
             $planos = PlanoTreino::orderByDesc('id')->get();
-
             $polosNomePorId = Polo::pluck('nome', 'id');
 
             if (Schema::hasTable('sessoes_treino')) {
@@ -165,7 +207,7 @@ class DojoController extends Controller
                 ]);
 
             if (Schema::hasTable('eventos')) {
-                $eventos = \App\Models\Evento::with(['convocatorias.aluno.graduacaoRelacao'])
+                $eventos = Evento::with(['convocatorias.aluno.graduacaoRelacao'])
                     ->orderByDesc('data_inicio')
                     ->get();
             }
@@ -193,6 +235,54 @@ class DojoController extends Controller
             'polos' => Polo::orderBy('ordem')->orderBy('nome')->get(),
             'graduacoes' => Graduacao::orderBy('ordem')->get(),
         ]);
+    }
+
+    public function indicarAmigo(Request $request)
+    {
+        $user = $request->user();
+        $padrinho = Aluno::where('user_id', $user->id)->firstOrFail();
+
+        $dados = $request->validate([
+            'nome' => 'required|string|max:150',
+            'telefone' => 'required|string|max:30',
+            'idade' => 'nullable|integer|min:3|max:99',
+            'polo_id' => 'nullable|exists:polos,id',
+            'observacoes' => 'nullable|string|max:255',
+        ]);
+
+        // Determina o escalão pela idade do amigo (ou herda o do padrinho)
+        $escalao = $padrinho->escalao ?? 'Formação';
+        if (!empty($dados['idade'])) {
+            $idade = (int) $dados['idade'];
+            if ($idade <= 9) {
+                $escalao = 'Infantil';
+            } elseif ($idade <= 13) {
+                $escalao = 'Juvenil';
+            } elseif ($idade <= 17) {
+                $escalao = 'Cadete / Júnior';
+            } else {
+                $escalao = 'Sénior / Adultos';
+            }
+        }
+
+        $payload = [
+            'nome' => $dados['nome'],
+            'telefone' => $dados['telefone'],
+            'idade' => $dados['idade'] ?? null,
+            'escalao' => $escalao,
+            'polo_id' => $dados['polo_id'] ?? $padrinho->polo_id,
+            'estado' => 'Novo',
+            'observacoes' => 'Indicado pelo aluno: ' . $padrinho->nome . (!empty($dados['observacoes']) ? ' — ' . $dados['observacoes'] : ''),
+        ];
+
+        if (Schema::hasColumn('pedido_experimentals', 'padrinho_aluno_id')) {
+            $payload['padrinho_aluno_id'] = $padrinho->id;
+        }
+
+        PedidoExperimental::create($payload);
+
+        return redirect()->route('dashboard', [], 303)
+            ->with('success', 'Convite enviado! Assim que o teu amigo se inscrever, recebes 10% de desconto na mensalidade.');
     }
 
     public function exportCsv(Request $request)
@@ -228,7 +318,9 @@ class DojoController extends Controller
                 'Encarregado',
                 'Tel. Encarregado',
                 'Telemóvel',
-                'Mensalidade (€)',
+                'Mensalidade Base (€)',
+                'Desconto (%)',
+                'Mensalidade Final (€)',
                 'Estado Mensalidade',
                 'Seguro FNK-P',
                 'Apto Exame',
@@ -239,6 +331,8 @@ class DojoController extends Controller
             foreach ($alunos as $a) {
                 $poloNome = $a->poloRelacao?->nome ?? $a->polo ?? '-';
                 $graduacaoNome = $a->graduacaoRelacao?->nome ?? $a->graduacao ?? '-';
+                $desconto = (float) ($a->desconto_calculado ?? $a->desconto_percentagem ?? 0);
+                $mensalidadeFinal = (float) ($a->mensalidade_final ?? $a->mensalidade_valor);
 
                 fputcsv($out, [
                     $a->id,
@@ -259,6 +353,8 @@ class DojoController extends Controller
                     $a->encarregado_telefone ?? '-',
                     $a->telefone,
                     number_format((float) $a->mensalidade_valor, 2, ',', ''),
+                    number_format($desconto, 0, ',', '') . '%',
+                    number_format($mensalidadeFinal, 2, ',', ''),
                     $a->mensalidade_estado,
                     $a->seguro_estado,
                     $a->apto_exame ? 'Sim' : 'Não',

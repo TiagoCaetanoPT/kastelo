@@ -10,13 +10,49 @@ use Illuminate\Support\Str;
 
 class FinanceiroController extends Controller
 {
+    private function obterValorMensalidadeComDesconto(Aluno $aluno): float
+    {
+        if (isset($aluno->mensalidade_final)) {
+            return round((float) $aluno->mensalidade_final, 2);
+        }
+
+        $base = (float) ($aluno->mensalidade_valor ?? 0);
+        $desconto = (float) ($aluno->desconto_calculado ?? $aluno->desconto_percentagem ?? 0);
+
+        return round(max(0, $base * (1 - ($desconto / 100))), 2);
+    }
+
+    private function montarObservacoesDesconto(Aluno $aluno, float $valorLiquidado, ?string $obsExistente = null): ?string
+    {
+        $desconto = (float) ($aluno->desconto_calculado ?? $aluno->desconto_percentagem ?? 0);
+        $base = (float) ($aluno->mensalidade_valor ?? 0);
+
+        if ($desconto <= 0) {
+            return $obsExistente;
+        }
+
+        $nota = sprintf(
+            'Desconto -%s%% aplicado (Base: %s € -> Pago: %s €)',
+            number_format($desconto, 0, ',', ''),
+            number_format($base, 2, ',', ''),
+            number_format($valorLiquidado, 2, ',', '')
+        );
+
+        return $obsExistente ? "{$obsExistente} | {$nota}" : $nota;
+    }
+
     public function toggleMensalidade(Request $request, Aluno $aluno)
     {
         abort_unless(in_array($request->user()->role, ['diretor', 'administrativo']), 403);
 
         if ($aluno->isento_mensalidade) {
-            return back(303)->with('error', "{$aluno->nome} está isento de mensalidade.");
+            return redirect()->route('dashboard', [], 303)
+                ->with('error', "{$aluno->nome} está isento de mensalidade.");
         }
+
+        $valorLiquidar = $this->obterValorMensalidadeComDesconto($aluno);
+        $metodo = $request->input('metodo_pagamento', 'Numerário / Balcão');
+        $obs = $this->montarObservacoesDesconto($aluno, $valorLiquidar, $request->input('observacoes'));
 
         if ($request->filled(['ano', 'mes'])) {
             $anoAlvo = (int) $request->input('ano');
@@ -26,15 +62,17 @@ class FinanceiroController extends Controller
             PagamentoMensal::updateOrCreate(
                 ['aluno_id' => $aluno->id, 'ano' => $anoAlvo, 'mes' => $mesAlvo],
                 [
-                    'valor' => $aluno->mensalidade_valor,
+                    'valor' => $valorLiquidar,
                     'estado' => 'Pago',
-                    'metodo_pagamento' => $request->input('metodo_pagamento', 'Numerário / Balcão'),
+                    'metodo_pagamento' => $metodo,
                     'pago_em' => now(),
                     'registado_por' => $request->user()?->id,
+                    'observacoes' => $obs,
                 ]
             );
 
-            return back(303)->with('success', "Mensalidade de {$label} liquidada para {$aluno->nome}!");
+            return redirect()->route('dashboard', [], 303)
+                ->with('success', "Mensalidade de {$label} liquidada para {$aluno->nome} (" . number_format($valorLiquidar, 2, ',', '') . " €)!");
         }
 
         $pendentes = $aluno->obterMesesPendentes();
@@ -45,20 +83,22 @@ class FinanceiroController extends Controller
             PagamentoMensal::updateOrCreate(
                 ['aluno_id' => $aluno->id, 'ano' => $alvo['ano'], 'mes' => $alvo['mes']],
                 [
-                    'valor' => $aluno->mensalidade_valor,
+                    'valor' => $valorLiquidar,
                     'estado' => 'Pago',
-                    'metodo_pagamento' => $request->input('metodo_pagamento', 'Numerário / Balcão'),
+                    'metodo_pagamento' => $metodo,
                     'pago_em' => now(),
                     'registado_por' => $request->user()?->id,
+                    'observacoes' => $obs,
                 ]
             );
 
             $restantes = count($pendentes) - 1;
+            $valorFormatado = number_format($valorLiquidar, 2, ',', '');
             $msg = $restantes > 0
-                ? "Mensalidade de {$alvo['label']} liquidada para {$aluno->nome}. Ainda resta(m) {$restantes} mês(es) em dívida."
-                : "Mensalidade de {$alvo['label']} liquidada! Conta de {$aluno->nome} totalmente regularizada.";
+                ? "Mensalidade de {$alvo['label']} liquidada ({$valorFormatado} €) para {$aluno->nome}. Ainda resta(m) {$restantes} mês(es) em dívida."
+                : "Mensalidade de {$alvo['label']} liquidada ({$valorFormatado} €)! Conta de {$aluno->nome} totalmente regularizada.";
 
-            return back(303)->with('success', $msg);
+            return redirect()->route('dashboard', [], 303)->with('success', $msg);
         }
 
         PagamentoMensal::where('aluno_id', $aluno->id)
@@ -66,7 +106,8 @@ class FinanceiroController extends Controller
             ->where('mes', now()->month)
             ->delete();
 
-        return back(303)->with('success', "Pagamento do mês corrente revertido para Pendente ({$aluno->nome}).");
+        return redirect()->route('dashboard', [], 303)
+            ->with('success', "Pagamento do mês corrente revertido para Pendente ({$aluno->nome}).");
     }
 
     public function isentarMes(Request $request, Aluno $aluno)
@@ -89,13 +130,14 @@ class FinanceiroController extends Controller
                 'metodo_pagamento' => null,
                 'pago_em' => now(),
                 'registado_por' => $request->user()?->id,
-                'observacoes' => !empty($validated['observacoes'])
+                'observacoes' => ! empty($validated['observacoes'])
                     ? $validated['observacoes']
                     : 'Isenção / Perdão de mensalidade',
             ]
         );
 
-        return back(303)->with('success', "Mensalidade de {$label} de {$aluno->nome} marcada como Isenta.");
+        return redirect()->route('dashboard', [], 303)
+            ->with('success', "Mensalidade de {$label} de {$aluno->nome} marcada como Isenta.");
     }
 
     public function uploadReciboPdf(Request $request, PagamentoMensal $pagamento)
@@ -126,7 +168,8 @@ class FinanceiroController extends Controller
             'numero_recibo' => $validated['numero_recibo'] ?? $pagamento->numero_recibo,
         ]);
 
-        return back(303)->with('success', 'Recibo PDF anexado com sucesso!');
+        return redirect()->route('dashboard', [], 303)
+            ->with('success', 'Recibo PDF anexado com sucesso!');
     }
 
     public function downloadReciboPdf(Request $request, PagamentoMensal $pagamento)
@@ -146,7 +189,7 @@ class FinanceiroController extends Controller
             'Fatura_Recibo_Kastelo_%02d_%04d_%s.pdf',
             $pagamento->mes,
             $pagamento->ano,
-            \Illuminate\Support\Str::slug($pagamento->aluno->nome ?? 'atleta')
+            Str::slug($pagamento->aluno->nome ?? 'atleta')
         );
 
         return Storage::disk('local')->response($caminho, $nomeFicheiro, [

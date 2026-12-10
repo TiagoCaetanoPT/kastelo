@@ -8,10 +8,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Schema;
 
 class Aluno extends Model
 {
     use SoftDeletes;
+
     protected $fillable = [
         'user_id',
         'nome',
@@ -47,8 +49,9 @@ class Aluno extends Model
         'notas_administrativas',
         'foto_path',
         'ativo',
-        'polo_id',
         'proximo_exame_previsto',
+        'indicado_por_aluno_id',
+        'desconto_percentagem',
     ];
 
     protected $casts = [
@@ -57,6 +60,7 @@ class Aluno extends Model
         'faturacao_diferente' => 'boolean',
         'isento_mensalidade' => 'boolean',
         'mensalidade_valor' => 'decimal:2',
+        'desconto_percentagem' => 'decimal:2',
         'data_inicio_cobranca' => 'date',
         'proximo_exame_previsto' => 'date:Y-m-d',
     ];
@@ -67,18 +71,89 @@ class Aluno extends Model
         'divida_acumulada',
         'proximo_mes_pendente',
         'meses_pendentes',
-        'mensalidade_estado',
         'polo',
         'graduacao',
         'foto_url',
         'idade',
         'escalao_fnkp',
         'treinos_desde_ultimo_exame',
+        'desconto_calculado',
+        'mensalidade_final',
     ];
+
+    protected static function booted(): void
+    {
+        static::saved(function (Aluno $aluno) {
+            if ($aluno->indicado_por_aluno_id && ($aluno->wasRecentlyCreated || $aluno->wasChanged(['ativo', 'indicado_por_aluno_id']))) {
+                static::recalcularDescontoPadrinho($aluno->indicado_por_aluno_id);
+            }
+
+            if ($aluno->wasChanged('indicado_por_aluno_id') && $aluno->getOriginal('indicado_por_aluno_id')) {
+                static::recalcularDescontoPadrinho($aluno->getOriginal('indicado_por_aluno_id'));
+            }
+        });
+
+        static::deleted(function (Aluno $aluno) {
+            if ($aluno->indicado_por_aluno_id) {
+                static::recalcularDescontoPadrinho($aluno->indicado_por_aluno_id);
+            }
+        });
+
+        if (method_exists(static::class, 'restored')) {
+            static::restored(function (Aluno $aluno) {
+                if ($aluno->indicado_por_aluno_id) {
+                    static::recalcularDescontoPadrinho($aluno->indicado_por_aluno_id);
+                }
+            });
+        }
+    }
+
+    public static function recalcularDescontoPadrinho(int $padrinhoId): void
+    {
+        if (
+            ! Schema::hasColumn('alunos', 'indicado_por_aluno_id') ||
+            ! Schema::hasColumn('alunos', 'desconto_percentagem')
+        ) {
+            return;
+        }
+
+        $padrinho = static::find($padrinhoId);
+        if (! $padrinho) {
+            return;
+        }
+
+        $ativos = $padrinho->afilhados()->where('ativo', true)->count();
+        $novoDesconto = min(30, $ativos * 10);
+
+        $padrinho->updateQuietly([
+            'desconto_percentagem' => $novoDesconto,
+        ]);
+    }
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function getDescontoCalculadoAttribute(): float
+    {
+        if (! Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+            return (float) ($this->desconto_percentagem ?? 0);
+        }
+
+        $ativos = $this->relationLoaded('afilhados')
+            ? $this->afilhados->where('ativo', true)->count()
+            : $this->afilhadosAtivos()->count();
+
+        return (float) min(30, $ativos * 10);
+    }
+
+    public function getMensalidadeFinalAttribute(): float
+    {
+        $base = (float) $this->mensalidade_valor;
+        $desconto = $this->desconto_calculado;
+
+        return round($base * (1 - ($desconto / 100)), 2);
     }
 
     public function presencas(): HasMany
@@ -96,7 +171,7 @@ class Aluno extends Model
      */
     public function obterMesesPendentes(): array
     {
-        if (!$this->ativo || $this->isento_mensalidade) {
+        if (! $this->ativo || $this->isento_mensalidade) {
             return [];
         }
 
@@ -107,7 +182,6 @@ class Aluno extends Model
             return [];
         }
 
-        // Mapa de meses já regularizados (Pago ou Isento) ['2026-10' => true, ...]
         $regularizados = $this->relationLoaded('pagamentos')
             ? $this->pagamentos->whereIn('estado', ['Pago', 'Isento'])
             : $this->pagamentos()->whereIn('estado', ['Pago', 'Isento'])->get();
@@ -121,7 +195,7 @@ class Aluno extends Model
         $cursor = $inicio->copy();
         while ($cursor->lte($fim)) {
             $chave = $cursor->format('Y-m');
-            if (!isset($chavesRegularizadas[$chave])) {
+            if (! isset($chavesRegularizadas[$chave])) {
                 $pendentes[] = [
                     'ano' => (int) $cursor->year,
                     'mes' => (int) $cursor->month,
@@ -136,14 +210,18 @@ class Aluno extends Model
 
     protected function mesesEmAtraso(): Attribute
     {
-        return Attribute::get(fn() => count($this->obterMesesPendentes()));
+        return Attribute::get(fn () => count($this->obterMesesPendentes()));
     }
 
     protected function dividaAcumulada(): Attribute
     {
         return Attribute::get(function () {
             $qtd = count($this->obterMesesPendentes());
-            return round($qtd * (float) $this->mensalidade_valor, 2);
+            if ($qtd === 0) {
+                return 0.0;
+            }
+
+            return round($qtd * (float) $this->mensalidade_final, 2);
         });
     }
 
@@ -151,7 +229,8 @@ class Aluno extends Model
     {
         return Attribute::get(function () {
             $pendentes = $this->obterMesesPendentes();
-            return $pendentes[0] ?? null; // O mês mais antigo por liquidar
+
+            return $pendentes[0] ?? null;
         });
     }
 
@@ -168,7 +247,7 @@ class Aluno extends Model
 
     protected function mesesPendentes(): Attribute
     {
-        return Attribute::get(fn() => $this->obterMesesPendentes());
+        return Attribute::get(fn () => $this->obterMesesPendentes());
     }
 
     public function poloRelacao()
@@ -191,14 +270,13 @@ class Aluno extends Model
         return $this->graduacaoRelacao?->nome ?? 'Branco (10.º Kyu)';
     }
 
-    protected function fotoUrl(): \Illuminate\Database\Eloquent\Casts\Attribute
+    protected function fotoUrl(): Attribute
     {
-        return \Illuminate\Database\Eloquent\Casts\Attribute::get(function () {
-            if (!$this->foto_path) {
+        return Attribute::get(function () {
+            if (! $this->foto_path) {
                 return null;
             }
 
-            // Remove eventuais barras iniciais e usa asset() para incluir /kastelo/public automaticamente
             $caminhoLimpo = ltrim($this->foto_path, '/');
 
             return asset('storage/' . $caminhoLimpo);
@@ -212,7 +290,7 @@ class Aluno extends Model
 
     public function getIdadeAttribute(): ?int
     {
-        return $this->data_nascimento ? \Carbon\Carbon::parse($this->data_nascimento)->age : null;
+        return $this->data_nascimento ? Carbon::parse($this->data_nascimento)->age : null;
     }
 
     /**
@@ -220,24 +298,30 @@ class Aluno extends Model
      */
     public function getEscalaoFnkpAttribute(): string
     {
-        if (!$this->data_nascimento) {
+        if (! $this->data_nascimento) {
             return 'Sem data nasc.';
         }
 
-        $dt = \Carbon\Carbon::parse($this->data_nascimento)->format('Y-m-d');
+        $dt = Carbon::parse($this->data_nascimento)->format('Y-m-d');
 
-        if ($dt > '2017-05-16')
+        if ($dt > '2017-05-16') {
             return 'Infantil';
-        if ($dt >= '2015-05-16' && $dt <= '2017-05-15')
+        }
+        if ($dt >= '2015-05-16' && $dt <= '2017-05-15') {
             return 'Iniciado';
-        if ($dt >= '2013-02-06' && $dt <= '2015-05-15')
+        }
+        if ($dt >= '2013-02-06' && $dt <= '2015-05-15') {
             return 'Juvenil';
-        if ($dt >= '2011-02-06' && $dt <= '2013-02-05')
+        }
+        if ($dt >= '2011-02-06' && $dt <= '2013-02-05') {
             return 'Cadete';
-        if ($dt >= '2009-02-06' && $dt <= '2011-02-05')
+        }
+        if ($dt >= '2009-02-06' && $dt <= '2011-02-05') {
             return 'Júnior';
-        if ($dt >= '2006-02-06' && $dt <= '2009-02-05')
+        }
+        if ($dt >= '2006-02-06' && $dt <= '2009-02-05') {
             return 'Sub-21';
+        }
 
         return 'Sénior';
     }
@@ -261,5 +345,20 @@ class Aluno extends Model
     public function convocatorias()
     {
         return $this->hasMany(Convocatoria::class);
+    }
+
+    public function padrinho()
+    {
+        return $this->belongsTo(Aluno::class, 'indicado_por_aluno_id')->withTrashed();
+    }
+
+    public function afilhados()
+    {
+        return $this->hasMany(Aluno::class, 'indicado_por_aluno_id');
+    }
+
+    public function afilhadosAtivos()
+    {
+        return $this->hasMany(Aluno::class, 'indicado_por_aluno_id')->where('ativo', true);
     }
 }

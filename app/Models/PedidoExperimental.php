@@ -15,6 +15,7 @@ class PedidoExperimental extends Model
         'mensagem',
         'estado',
         'ip_origem',
+        'padrinho_aluno_id',
     ];
 
     public function poloRelacao(): BelongsTo
@@ -26,4 +27,9 @@ class PedidoExperimental extends Model
     {
         return $this->belongsTo(Polo::class, 'polo_id');
     }
+
+    public function padrinho()
+{
+    return $this->belongsTo(Aluno::class, 'padrinho_aluno_id')->withTrashed();
+}
 }

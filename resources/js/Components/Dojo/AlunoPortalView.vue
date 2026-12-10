@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue';
-import { router } from '@inertiajs/vue3';
+import { router, useForm } from '@inertiajs/vue3';
 import { useToast } from '@/Composables/useToast';
 import FotoPreviewModal from './FotoPreviewModal.vue';
 
@@ -68,6 +68,26 @@ const progressoExamePercent = computed(() => {
     return Math.min(100, Math.round((treinos / meta) * 100));
 });
 
+const modalConvidarAmigo = ref(false);
+
+const formAmigo = useForm({
+    nome: '',
+    telefone: '',
+    idade: '',
+    observacoes: '',
+});
+
+function enviarConviteAmigo() {
+    formAmigo.post(route('portal.indicar-amigo'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            mostrarFeedback('Convite enviado! Quando o teu amigo se inscrever, recebes 10% de desconto.');
+            modalConvidarAmigo.value = false;
+            formAmigo.reset();
+        },
+    });
+}
+
 function responderConvocatoria(conv, estado) {
     enviandoConvocatoriaId.value = conv.id;
     router.patch(
@@ -110,12 +130,10 @@ function responderConvocatoria(conv, estado) {
         <template v-else>
             <!-- 1. CARTÃO DE IDENTIDADE DO ATLETA (HERO) -->
             <section class="relative overflow-hidden bg-obsidian text-white rounded-3xl shadow-xl border border-white/10">
-                <!-- Faixa decorativa superior com a cor do cinto -->
                 <div class="h-2 w-full" :style="{ backgroundColor: corCinto }"></div>
 
                 <div class="p-6 sm:p-8 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6">
                     <div class="flex items-center gap-4 sm:gap-5 min-w-0">
-                        <!-- Avatar -->
                         <div
                             @click="meuPerfil.foto_url && (fotoAmpliadaAberta = true)"
                             :title="meuPerfil.foto_url ? 'Clique para ampliar fotografia' : ''"
@@ -131,7 +149,6 @@ function responderConvocatoria(conv, estado) {
                             <span v-else>{{ iniciais }}</span>
                         </div>
 
-                        <!-- Nome & Metadados -->
                         <div class="min-w-0 space-y-1.5">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="px-2.5 py-0.5 rounded-md bg-white/10 text-stoneGold text-[10px] font-bold uppercase tracking-wider">
@@ -157,7 +174,6 @@ function responderConvocatoria(conv, estado) {
                         </div>
                     </div>
 
-                    <!-- Bloco da Graduação Atual -->
                     <div class="w-full sm:w-auto bg-white/[0.07] border border-white/15 px-4 py-3.5 rounded-2xl flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0">
                         <div>
                             <p class="text-[10px] uppercase tracking-wider text-stoneGold font-bold">Graduação Atual</p>
@@ -229,7 +245,7 @@ function responderConvocatoria(conv, estado) {
             <!-- ABA 1: VISÃO GERAL (PRIORIDADES + KPIS + PROGRESSO)       -->
             <!-- ========================================================= -->
             <div v-if="abaAtiva === 'resumo'" class="space-y-6">
-                <!-- ALERTA DE CONVOCATÓRIAS PENDENTES (AÇÃO IMEDIATA) -->
+                <!-- ALERTA DE CONVOCATÓRIAS PENDENTES -->
                 <section v-if="convocatoriasPendentes.length" class="space-y-3">
                     <div class="flex items-center justify-between">
                         <h2 class="font-display font-bold text-sm uppercase tracking-wider text-crimson">
@@ -329,7 +345,7 @@ function responderConvocatoria(conv, estado) {
                             :key="`${m.ano}-${m.mes}`"
                             class="px-3 py-1 rounded-lg bg-white border border-red-200 text-xs font-bold text-crimson"
                         >
-                            {{ m.label }} ({{ Number(meuPerfil.mensalidade_valor).toFixed(2) }} €)
+                            {{ m.label }} ({{ Number(meuPerfil.mensalidade_final ?? meuPerfil.mensalidade_valor).toFixed(2) }} €)
                         </span>
                     </div>
                 </section>
@@ -340,7 +356,16 @@ function responderConvocatoria(conv, estado) {
                         @click="abaAtiva = 'financeiro'"
                         class="bg-white p-5 rounded-2xl border border-gray-200 shadow-2xs hover:border-gray-300 transition cursor-pointer"
                     >
-                        <p class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Situação de Quotas</p>
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Situação de Quotas</p>
+                            <span
+                                v-if="Number(meuPerfil.desconto_calculado) > 0"
+                                class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold"
+                            >
+                                -{{ Number(meuPerfil.desconto_calculado).toFixed(0) }}% Desconto
+                            </span>
+                        </div>
+
                         <p
                             :class="{
                                 'text-emerald-600': meuPerfil.mensalidade_estado === 'Pago',
@@ -351,9 +376,15 @@ function responderConvocatoria(conv, estado) {
                         >
                             {{ meuPerfil.mensalidade_estado }}
                         </p>
+
                         <p v-if="meuPerfil.mensalidade_estado === 'Pendente' && Number(meuPerfil.divida_acumulada) > 0"
                             class="text-xs font-bold text-crimson mt-1">
                             {{ Number(meuPerfil.divida_acumulada).toFixed(2) }} € em dívida
+                        </p>
+                        <p v-else-if="Number(meuPerfil.desconto_calculado) > 0" class="text-xs text-gray-600 mt-1">
+                            Quota:
+                            <span class="line-through text-gray-400 mr-1">{{ Number(meuPerfil.mensalidade_valor).toFixed(2) }} €</span>
+                            <strong class="text-emerald-700">{{ Number(meuPerfil.mensalidade_final).toFixed(2) }} € / mês</strong>
                         </p>
                         <p v-else class="text-xs text-gray-500 mt-1">
                             Quota: {{ Number(meuPerfil.mensalidade_valor).toFixed(2) }} € / mês
@@ -409,6 +440,129 @@ function responderConvocatoria(conv, estado) {
                             class="h-full rounded-full transition-all duration-500"
                             :style="{ width: `${progressoExamePercent}%`, backgroundColor: corCinto === '#F8FAFC' ? '#0F1115' : corCinto }"
                         ></div>
+                    </div>
+                </section>
+
+                <!-- PROGRAMA TRAZ UM AMIGO (DESCONTO + AMIGOS INSCRITOS & CONVIDADOS) -->
+                <section class="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
+                    <div class="bg-gradient-to-r from-obsidian to-zinc-900 text-white p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                        <div class="space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="px-2.5 py-0.5 rounded bg-stoneGold text-obsidian text-[10px] font-bold uppercase tracking-wider">
+                                    Programa Traz um Amigo
+                                </span>
+                                <span
+                                    v-if="Number(meuPerfil.desconto_calculado) > 0"
+                                    class="px-2.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold"
+                                >
+                                    ✓ Desconto Ativo: -{{ Number(meuPerfil.desconto_calculado).toFixed(0) }}%
+                                </span>
+                            </div>
+
+                            <h3 class="font-display font-bold text-base sm:text-lg text-white">
+                                Ganha 10% de desconto na mensalidade por cada amigo inscrito!
+                            </h3>
+                            <p class="text-xs text-gray-300">
+                                Convida amigos para uma aula experimental gratuita. Por cada amigo ativo no dojo, acumulas 10% de desconto (até 30%).
+                            </p>
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="modalConvidarAmigo = true"
+                            class="px-4 py-2.5 rounded-xl bg-crimson hover:bg-crimson-hover text-white font-display font-bold text-xs transition shrink-0 cursor-pointer shadow-md"
+                        >
+                            + Convidar Amigo
+                        </button>
+                    </div>
+
+                    <div class="p-5 sm:p-6 space-y-5 bg-offwhite/50">
+                        <!-- Barra de Cálculo da Mensalidade -->
+                        <div class="grid grid-cols-3 gap-3 text-center text-xs bg-white p-3.5 rounded-xl border border-gray-200">
+                            <div>
+                                <span class="block text-[10px] font-bold uppercase text-gray-400">Quota Base</span>
+                                <span class="font-display font-bold text-sm text-obsidian mt-0.5 block">
+                                    {{ Number(meuPerfil.mensalidade_valor).toFixed(2) }} €
+                                </span>
+                            </div>
+                            <div class="border-x border-gray-100">
+                                <span class="block text-[10px] font-bold uppercase text-emerald-600">Desconto Aplicado</span>
+                                <span class="font-display font-bold text-sm text-emerald-700 mt-0.5 block">
+                                    -{{ Number(meuPerfil.desconto_calculado || 0).toFixed(0) }}%
+                                    <span v-if="Number(meuPerfil.desconto_calculado) > 0" class="text-[11px] font-normal">
+                                        (-{{ (Number(meuPerfil.mensalidade_valor) - Number(meuPerfil.mensalidade_final)).toFixed(2) }} €)
+                                    </span>
+                                </span>
+                            </div>
+                            <div>
+                                <span class="block text-[10px] font-bold uppercase text-gray-400">Mensalidade Final</span>
+                                <span class="font-display font-bold text-sm text-obsidian mt-0.5 block">
+                                    {{ Number(meuPerfil.mensalidade_final ?? meuPerfil.mensalidade_valor).toFixed(2) }} €
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Lista de Amigos Inscritos (Afilhados) -->
+                        <div class="space-y-2">
+                            <h4 class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                                Amigos Inscritos por Ti ({{ meuPerfil.afilhados?.length || 0 }})
+                            </h4>
+
+                            <div v-if="!meuPerfil.afilhados || !meuPerfil.afilhados.length"
+                                class="p-4 rounded-xl border border-dashed border-gray-300 bg-white text-center text-xs text-gray-500">
+                                Ainda não tens amigos inscritos através do teu convite. Clica em <strong>+ Convidar Amigo</strong> para começar!
+                            </div>
+
+                            <ul v-else class="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white overflow-hidden">
+                                <li
+                                    v-for="af in meuPerfil.afilhados"
+                                    :key="af.id"
+                                    class="px-4 py-3 flex items-center justify-between gap-3 text-xs"
+                                >
+                                    <div>
+                                        <span class="font-bold text-obsidian block">{{ af.nome }}</span>
+                                        <span class="text-[11px] text-gray-500">
+                                            {{ af.polo || meuPerfil.polo }}
+                                            <span v-if="af.graduacao"> • {{ af.graduacao }}</span>
+                                            <span v-if="af.created_at"> • Inscrito em {{ new Date(af.created_at).toLocaleDateString('pt-PT') }}</span>
+                                        </span>
+                                    </div>
+
+                                    <span
+                                        :class="af.ativo
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : 'bg-gray-100 text-gray-500'"
+                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0"
+                                    >
+                                        {{ af.ativo ? '✓ Ativo (-10%)' : 'Inativo' }}
+                                    </span>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <!-- Convites em Curso (Aguardar Aula Experimental / Inscrição) -->
+                        <div v-if="meuPerfil.convites_enviados && meuPerfil.convites_enviados.length" class="space-y-2">
+                            <h4 class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                                Convites a Aguardar Aula Experimental ({{ meuPerfil.convites_enviados.length }})
+                            </h4>
+                            <ul class="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white overflow-hidden">
+                                <li
+                                    v-for="conv in meuPerfil.convites_enviados"
+                                    :key="conv.id"
+                                    class="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                                >
+                                    <div>
+                                        <span class="font-semibold text-obsidian">{{ conv.nome }}</span>
+                                        <span class="text-[11px] text-gray-500 ml-2">
+                                            • Enviado em {{ new Date(conv.created_at).toLocaleDateString('pt-PT') }}
+                                        </span>
+                                    </div>
+                                    <span class="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[11px] font-bold">
+                                        {{ conv.estado }}
+                                    </span>
+                                </li>
+                            </ul>
+                        </div>
                     </div>
                 </section>
 
@@ -693,5 +847,89 @@ function responderConvocatoria(conv, estado) {
             :subtitulo="`${meuPerfil?.polo || ''} • ${meuPerfil?.escalao || ''} • ${meuPerfil?.graduacao || ''}`"
             @fechar="fotoAmpliadaAberta = false"
         />
+
+        <!-- MODAL: CONVIDAR AMIGO PARA AULA EXPERIMENTAL -->
+        <div
+            v-if="modalConvidarAmigo"
+            @click.self="modalConvidarAmigo = false"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian/70 backdrop-blur-xs"
+        >
+            <form
+                @submit.prevent="enviarConviteAmigo"
+                class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-gray-200 space-y-4 text-xs"
+            >
+                <div>
+                    <span class="text-[10px] font-bold uppercase tracking-widest text-crimson">Oferta 10% na Mensalidade</span>
+                    <h3 class="font-display font-bold text-lg text-obsidian mt-0.5">Convidar Amigo para Aula Experimental</h3>
+                    <p class="text-gray-500 mt-1">
+                        A secretaria entrará em contacto para agendar a primeira aula gratuita no polo de <strong>{{ meuPerfil.polo }}</strong>.
+                    </p>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Nome do Amigo *</label>
+                    <input
+                        v-model="formAmigo.nome"
+                        type="text"
+                        required
+                        placeholder="Ex: João Silva"
+                        class="w-full px-3 py-2 rounded-xl border border-gray-300"
+                    >
+                    <p v-if="formAmigo.errors.nome" class="text-crimson mt-1">{{ formAmigo.errors.nome }}</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1">Telemóvel (ou Encarregado) *</label>
+                        <input
+                            v-model="formAmigo.telefone"
+                            type="text"
+                            required
+                            placeholder="912 345 678"
+                            class="w-full px-3 py-2 rounded-xl border border-gray-300"
+                        >
+                        <p v-if="formAmigo.errors.telefone" class="text-crimson mt-1">{{ formAmigo.errors.telefone }}</p>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-1">Idade (Opcional)</label>
+                        <input
+                            v-model="formAmigo.idade"
+                            type="number"
+                            min="3"
+                            max="99"
+                            placeholder="Ex: 12"
+                            class="w-full px-3 py-2 rounded-xl border border-gray-300"
+                        >
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-bold text-gray-700 mb-1">Observações / Horário Preferido</label>
+                    <input
+                        v-model="formAmigo.observacoes"
+                        type="text"
+                        placeholder="Ex: Quer experimentar na próxima terça-feira"
+                        class="w-full px-3 py-2 rounded-xl border border-gray-300"
+                    >
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                    <button
+                        type="button"
+                        @click="modalConvidarAmigo = false"
+                        class="px-4 py-2 rounded-xl border border-gray-300 font-bold text-gray-600 cursor-pointer"
+                    >
+                        Cancelar
+                    </button>
+                    <button
+                        type="submit"
+                        :disabled="formAmigo.processing"
+                        class="px-4 py-2 rounded-xl bg-crimson hover:bg-crimson-hover disabled:opacity-50 text-white font-bold cursor-pointer"
+                    >
+                        Enviar Convite
+                    </button>
+                </div>
+            </form>
+        </div>
     </main>
-</template>
+</template> 

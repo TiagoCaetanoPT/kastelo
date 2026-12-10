@@ -992,7 +992,7 @@ function enviarReciboPdf(event) {
                                 <div>
                                     <span class="font-display font-bold text-sm text-obsidian">{{ m.label }}</span>
                                     <span class="ml-2 text-gray-600 font-semibold">
-                                        {{ Number(aluno.mensalidade_valor || 0).toFixed(2) }} €
+                                        {{ Number(aluno.mensalidade_final || 0).toFixed(2) }} €
                                     </span>
                                 </div>
                                 <div class="flex items-center gap-2">

@@ -185,7 +185,7 @@ class AlunoController extends Controller
             default => 'Jovem (7-13)',
         };
 
-        Aluno::create([
+        $dadosAluno = [
             'user_id' => $acesso['user']->id,
             'nome' => $pedido->nome,
             'escalao' => $escalaoNormalizado,
@@ -199,13 +199,35 @@ class AlunoController extends Controller
             'ativo' => true,
             'notas' => 'Convertido a partir de pedido de aula experimental.',
             'data_inicio_cobranca' => now()->startOfMonth()->toDateString(),
-        ]);
+        ];
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+            $dadosAluno['indicado_por_aluno_id'] = $pedido->padrinho_aluno_id ?? null;
+        }
+
+        Aluno::create($dadosAluno);
 
         $pedido->update(['estado' => 'Convertido']);
 
-        return to_route('dashboard')->with(
+        // Recalcula e grava o desconto de 10% por amigo ativo na ficha do padrinho
+        $msgDesconto = '';
+        if (!empty($pedido->padrinho_aluno_id) && \Illuminate\Support\Facades\Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+            $padrinho = Aluno::find($pedido->padrinho_aluno_id);
+            if ($padrinho) {
+                $ativos = $padrinho->afilhados()->where('ativo', true)->count();
+                $novoDesconto = min(30, $ativos * 10);
+
+                if (\Illuminate\Support\Facades\Schema::hasColumn('alunos', 'desconto_percentagem')) {
+                    $padrinho->update(['desconto_percentagem' => max((float) $padrinho->desconto_percentagem, (float) $novoDesconto)]);
+                }
+
+                $msgDesconto = " | Desconto de {$novoDesconto}% atribuído ao padrinho {$padrinho->nome}!";
+            }
+        }
+
+        return redirect()->route('dashboard', [], 303)->with(
             'success',
-            "{$pedido->nome} inscrito! Login: {$acesso['email']} (Pass: {$acesso['password']})"
+            "{$pedido->nome} inscrito! Login: {$acesso['email']} (Pass: {$acesso['password']}){$msgDesconto}"
         );
     }
 
