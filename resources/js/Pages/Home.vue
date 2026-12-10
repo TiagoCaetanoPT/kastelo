@@ -257,9 +257,11 @@ onUnmounted(() => {
                     <nav class="hidden lg:flex items-center gap-7">
                         <a href="#escola" class="text-sm font-medium text-gray-300 hover:text-white transition-colors">A Escola</a>
                         <a href="#modalidades" class="text-sm font-medium text-gray-300 hover:text-white transition-colors">Modalidades</a>
-                        <a href="#metodologia" class="text-sm font-medium text-gray-300 hover:text-white transition-colors">Metodologia</a>
                         <a href="#horarios" class="text-sm font-medium text-gray-300 hover:text-white transition-colors">Horários & Locais</a>
-                        <a href="#faq" class="text-sm font-medium text-gray-300 hover:text-white transition-colors">Perguntas Frequentes</a>
+                        <a href="#faq" class="text-sm font-medium text-gray-300 hover:text-white transition-colors">FAQ</a>
+                        <Link :href="route('links-uteis')" class="text-sm font-medium text-gray-300 hover:text-white transition-colors">
+                            Links Úteis
+                        </Link>
                     </nav>
 
                     <!-- Desktop CTA + Área Técnica + Mobile Hamburger -->
@@ -296,6 +298,9 @@ onUnmounted(() => {
                     <a href="#metodologia" @click="mobileMenuOpen = false" class="block px-4 py-3 rounded-xl text-base font-medium text-gray-200 hover:bg-white/5 hover:text-white">Metodologia</a>
                     <a href="#horarios" @click="mobileMenuOpen = false" class="block px-4 py-3 rounded-xl text-base font-medium text-gray-200 hover:bg-white/5 hover:text-white">Horários & Locais</a>
                     <a href="#faq" @click="mobileMenuOpen = false" class="block px-4 py-3 rounded-xl text-base font-medium text-gray-200 hover:bg-white/5 hover:text-white">Perguntas Frequentes</a>
+                    <Link :href="route('links-uteis')" @click="mobileMenuOpen = false" class="block px-4 py-3 rounded-xl text-base font-medium text-gray-200 hover:bg-white/5 hover:text-white">
+                        Links Úteis
+                    </Link>
                     <Link :href="page.props.auth?.user ? route('dashboard') : route('login')" class="block px-4 py-3 rounded-xl text-base font-medium text-stoneGold hover:bg-white/5">
                         {{ page.props.auth?.user ? 'Painel Dojo' : 'Área Técnica (Treinadores)' }}
                     </Link>
@@ -484,7 +489,6 @@ onUnmounted(() => {
                                 </div>
                                 <div class="mt-6 flex items-center gap-4">
                                     <div class="w-16 h-16 rounded-2xl bg-slateCard border border-white/15 flex items-center justify-center shrink-0">
-                                        <!-- <span class="font-display font-bold text-2xl text-white tracking-wider">TC</span> -->
                                         <img
                                             src="assets/img/tiago-caetano.webp"
                                             alt="Tiago Caetano — Treinador & Fundador"
@@ -837,9 +841,13 @@ onUnmounted(() => {
                         <ul class="space-y-2.5 text-sm">
                             <li><a href="#escola" class="hover:text-white">A Escola & Direção Técnica</a></li>
                             <li><a href="#modalidades" class="hover:text-white">Modalidades & Escalões</a></li>
-                            <li><a href="#metodologia" class="hover:text-white">Metodologia de Ensino</a></li>
                             <li><a href="#horarios" class="hover:text-white">Locais de Treino & Horários</a></li>
                             <li><a href="#faq" class="hover:text-white">Perguntas Frequentes</a></li>
+                            <li>
+                                <Link :href="route('links-uteis')" class="text-stoneGold hover:text-white font-semibold">
+                                    Links Úteis & Ferramentas →
+                                </Link>
+                            </li>
                         </ul>
                     </div>
 

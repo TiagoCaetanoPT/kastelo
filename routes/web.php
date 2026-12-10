@@ -15,6 +15,11 @@ use Illuminate\Support\Facades\Route;
 // 0. ROTAS PÚBLICAS (Portal Institucional & Aula Experimental)
 // =========================================================================
 Route::get('/', [PublicoController::class, 'home'])->name('home');
+Route::get('/links-uteis', [PublicoController::class, 'linksUteis'])->name('links-uteis');
+Route::get('/scoreboard', [PublicoController::class, 'scoreboard'])->name('scoreboard');
+Route::get('/cronometro', [PublicoController::class, 'cronometro'])->name('cronometro');
+Route::get('/sorteador', [PublicoController::class, 'sorteador'])->name('sorteador');
+Route::get('/escaloes', [PublicoController::class, 'escaloes'])->name('escaloes');
 Route::post('/aula-experimental', [PublicoController::class, 'storeAulaExperimental'])
     ->middleware('throttle:10,1') // Permite no máximo 10 pedidos por 1 minuto
     ->name('aula-experimental.store');

@@ -35,18 +35,18 @@ class PublicoController extends Controller
 
         $validated = $request->validated();
 
-        $poloNome = ! empty($validated['polo_id'])
+        $poloNome = !empty($validated['polo_id'])
             ? (Polo::find($validated['polo_id'])?->nome ?? 'Leiria')
             : 'Indiferente / Aconselhamento';
 
         $pedido = PedidoExperimental::create([
-            'nome'      => $validated['name'],
-            'escalao'   => $validated['ageGroup'],
-            'telefone'  => $validated['phone'],
-            'polo_id'   => $validated['polo_id'] ?? null,
-            'polo'      => $poloNome,
-            'mensagem'  => $validated['message'] ?? null,
-            'estado'    => 'Novo',
+            'nome' => $validated['name'],
+            'escalao' => $validated['ageGroup'],
+            'telefone' => $validated['phone'],
+            'polo_id' => $validated['polo_id'] ?? null,
+            'polo' => $poloNome,
+            'mensagem' => $validated['message'] ?? null,
+            'estado' => 'Novo',
             'ip_origem' => $request->ip(),
         ]);
 
@@ -55,7 +55,7 @@ class PublicoController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Pedido de aula experimental registado com sucesso!',
-            'id'      => $pedido->id,
+            'id' => $pedido->id,
         ]);
     }
 
@@ -72,7 +72,7 @@ class PublicoController extends Controller
                 . "*Escalão:* {$dados['ageGroup']}\n"
                 . "*Polo:* {$poloNome}\n"
                 . "*Telemóvel:* {$dados['phone']}\n"
-                . (! empty($dados['message']) ? "*Nota:* {$dados['message']}\n" : '')
+                . (!empty($dados['message']) ? "*Nota:* {$dados['message']}\n" : '')
                 . "\n👉 *Responder ao cliente:* https://wa.me/{$telWa}";
 
             $numeroTreinador = (string) env('TREINADOR_WHATSAPP', '351917271029');
@@ -81,4 +81,29 @@ class PublicoController extends Controller
             Log::error('Falha ao enviar WhatsApp de aula experimental: ' . $e->getMessage());
         }
     }
+
+    public function scoreboard()
+    {
+        return \Inertia\Inertia::render('Scoreboard');
+    }
+
+    public function linksUteis()
+    {
+        return \Inertia\Inertia::render('LinksUteis');
+    }
+
+    public function cronometro()
+    {
+        return \Inertia\Inertia::render('CronometroDojo');
+    }
+
+    public function sorteador()
+    {
+        return \Inertia\Inertia::render('SorteadorChaves');
+    }
+
+    public function escaloes()
+{
+    return \Inertia\Inertia::render('EscaloesCompetitivos');
+}
 }
