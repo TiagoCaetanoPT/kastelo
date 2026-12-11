@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Aluno;
 use App\Models\Evento;
 use App\Models\Graduacao;
+use App\Models\PagamentoOnline;
+use App\Models\Parceria;
 use App\Models\PedidoExperimental;
 use App\Models\PlanoTreino;
 use App\Models\Polo;
@@ -23,6 +25,16 @@ class DojoController extends Controller
         $user = $request->user();
         $role = $user->role;
 
+        // 1. Verifica disponibilidade das tabelas de parcerias e carrega a listagem base
+        $temParcerias = Schema::hasTable('parcerias');
+        $temPivotParcerias = $temParcerias && Schema::hasTable('aluno_parceria');
+        $parcerias = $temParcerias
+            ? Parceria::withCount('alunos')->orderBy('nome')->get()
+            : [];
+
+        $podeSimularPagamento = (bool) config('pagamentos.permitir_simulacao', false);
+
+        // 2. Fluxo exclusivo para utilizadores com perfil de aluno (Portal do Praticante)
         if ($role === 'aluno') {
             $relacoesAluno = [
                 'user:id,email',
@@ -32,6 +44,10 @@ class DojoController extends Controller
                 'examesGraduacao.graduacao',
             ];
 
+            if ($temPivotParcerias) {
+                $relacoesAluno[] = 'parcerias:id,nome,codigo,desconto_percentagem,ativo';
+            }
+
             if (Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
                 $relacoesAluno[] = 'afilhados:id,indicado_por_aluno_id,nome,graduacao_id,polo_id,ativo,created_at';
                 $relacoesAluno[] = 'afilhados.graduacaoRelacao:id,nome';
@@ -39,29 +55,39 @@ class DojoController extends Controller
             }
 
             if (Schema::hasTable('convocatorias') && Schema::hasTable('eventos')) {
-                $relacoesAluno['convocatorias'] = fn($q) => $q->whereHas('evento')
+                $relacoesAluno['convocatorias'] = fn ($q) => $q->whereHas('evento')
                     ->with('evento')
                     ->orderByDesc('id');
             }
 
             $meuPerfil = Aluno::with($relacoesAluno)
-                ->withCount(['presencas as presencas_count' => fn($q) => $q->where('estado', 'Presente')])
+                ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
                 ->withCount('presencas as sessoes_registadas')
                 ->where('user_id', $user->id)
                 ->first();
 
             $convitesEnviados = [];
-            if ($meuPerfil && Schema::hasColumn('pedido_experimentals', 'padrinho_aluno_id')) {
-                $convitesEnviados = PedidoExperimental::with('poloRelacao:id,nome')
-                    ->where('padrinho_aluno_id', $meuPerfil->id)
-                    ->whereNotIn('estado', ['Convertido', 'Arquivado'])
-                    ->orderByDesc('id')
-                    ->get(['id', 'nome', 'polo_id', 'estado', 'created_at']);
-            }
+            $pagamentosOnline = [];
 
             if ($meuPerfil) {
+                if (Schema::hasColumn('pedido_experimentals', 'padrinho_aluno_id')) {
+                    $convitesEnviados = PedidoExperimental::with('poloRelacao:id,nome')
+                        ->where('padrinho_aluno_id', $meuPerfil->id)
+                        ->whereNotIn('estado', ['Convertido', 'Arquivado'])
+                        ->orderByDesc('id')
+                        ->get(['id', 'nome', 'polo_id', 'estado', 'created_at']);
+                }
+
+                if (Schema::hasTable('pagamentos_online')) {
+                    $pagamentosOnline = PagamentoOnline::where('aluno_id', $meuPerfil->id)
+                        ->orderByDesc('id')
+                        ->take(10)
+                        ->get();
+                }
+
                 $meuPerfil->makeHidden(['notas_tecnicas', 'notas_administrativas']);
                 $meuPerfil->setAttribute('convites_enviados', $convitesEnviados);
+                $meuPerfil->setAttribute('pagamentos_online', $pagamentosOnline);
             }
 
             return Inertia::render('Dashboard', [
@@ -73,26 +99,31 @@ class DojoController extends Controller
                     'role' => $user->role,
                 ],
                 'meuPerfil' => $meuPerfil,
+                'parcerias' => $parcerias,
+                'podeSimularPagamento' => $podeSimularPagamento,
             ]);
         }
 
+        // 3. Data de filtro da folha de chamada (garante formato YYYY-MM-DD válido)
         $dataBruta = (string) $request->query('data', now()->toDateString());
         $dataFiltro = preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataBruta)
             ? $dataBruta
             : now()->toDateString();
 
+        // 4. Permissões e ocultação de notas sensíveis conforme o perfil
         $isDiretor = $role === 'diretor';
         $canAdmin = $isDiretor || $role === 'administrativo';
         $canTech = $isDiretor || $role === 'treinador';
 
         $camposOcultos = [];
-        if (!$canTech) {
+        if (! $canTech) {
             $camposOcultos[] = 'notas_tecnicas';
         }
-        if (!$canAdmin) {
+        if (! $canAdmin) {
             $camposOcultos[] = 'notas_administrativas';
         }
 
+        // 5. Relações dos alunos carregadas para a equipa técnica / secretaria / direção
         $relacoesStaff = [
             'user:id,email',
             'pagamentos',
@@ -100,6 +131,14 @@ class DojoController extends Controller
             'graduacaoRelacao',
             'examesGraduacao.graduacao',
         ];
+
+        // Carrega múltiplas parcerias (pivot) para o modal e fichas, e mantém a singular se existir
+        if ($temPivotParcerias) {
+            $relacoesStaff[] = 'parcerias:id,nome,codigo,desconto_percentagem,ativo';
+        }
+        if ($temParcerias && Schema::hasColumn('alunos', 'parceria_id')) {
+            $relacoesStaff[] = 'parceria:id,nome,codigo,desconto_percentagem,ativo';
+        }
 
         if (Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
             $relacoesStaff[] = 'padrinho:id,nome,telefone';
@@ -109,18 +148,19 @@ class DojoController extends Controller
         }
 
         $alunos = Aluno::with($relacoesStaff)
-            ->withCount(['presencas as presencas_count' => fn($q) => $q->where('estado', 'Presente')])
+            ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
             ->withCount('presencas as sessoes_registadas')
             ->where('ativo', true)
             ->orderBy('nome')
             ->get()
             ->makeHidden($camposOcultos);
 
+        // 6. Dados exclusivos da secretaria / direção (ex-alunos e pedidos de aula experimental)
         $alunosInativos = [];
         $pedidos = [];
         if ($canAdmin) {
-            $alunosInativos = Aluno::with(['user:id,email', 'pagamentos', 'poloRelacao', 'graduacaoRelacao', 'examesGraduacao.graduacao'])
-                ->withCount(['presencas as presencas_count' => fn($q) => $q->where('estado', 'Presente')])
+            $alunosInativos = Aluno::with($relacoesStaff)
+                ->withCount(['presencas as presencas_count' => fn ($q) => $q->where('estado', 'Presente')])
                 ->where('ativo', false)
                 ->orderByDesc('updated_at')
                 ->get()
@@ -137,6 +177,7 @@ class DojoController extends Controller
                 ->get();
         }
 
+        // 7. Dados operacionais (chamadas, planos, sessões, histórico e eventos)
         $presencasDia = [];
         $sessoesMes = 0;
         $planos = [];
@@ -162,7 +203,7 @@ class DojoController extends Controller
                     ->orderByDesc('data_treino')
                     ->orderByDesc('id')
                     ->get()
-                    ->map(fn($s) => [
+                    ->map(fn ($s) => [
                         'id' => $s->id,
                         'data_treino' => optional($s->data_treino)->format('Y-m-d') ?? substr((string) $s->data_treino, 0, 10),
                         'polo_id' => $s->polo_id,
@@ -179,7 +220,7 @@ class DojoController extends Controller
                     ->distinct()
                     ->orderByDesc('data_treino')
                     ->get()
-                    ->map(fn($s) => [
+                    ->map(fn ($s) => [
                         'data_treino' => substr((string) $s->data_treino, 0, 10),
                         'polo_id' => $s->polo_id,
                         'polo' => $polosNomePorId[$s->polo_id] ?? '',
@@ -196,7 +237,7 @@ class DojoController extends Controller
                 ->orderByDesc('data_treino')
                 ->orderByDesc('id')
                 ->get($colunasPresencas)
-                ->map(fn($p) => [
+                ->map(fn ($p) => [
                     'id' => $p->id,
                     'aluno_id' => $p->aluno_id,
                     'polo_id' => $p->polo_id,
@@ -213,6 +254,7 @@ class DojoController extends Controller
             }
         }
 
+        // 8. Renderização final do Dashboard com todas as props esperadas pelo frontend
         return Inertia::render('Dashboard', [
             'role' => $role,
             'utilizador' => [
@@ -234,6 +276,8 @@ class DojoController extends Controller
             'whatsappGrupos' => WhatsappGrupo::orderBy('nome')->get(),
             'polos' => Polo::orderBy('ordem')->orderBy('nome')->get(),
             'graduacoes' => Graduacao::orderBy('ordem')->get(),
+            'parcerias' => $parcerias,
+            'podeSimularPagamento' => $podeSimularPagamento,
         ]);
     }
 

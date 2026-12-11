@@ -5,18 +5,21 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreAlunoRequest;
 use App\Http\Requests\UpdateAlunoRequest;
 use App\Models\Aluno;
-use App\Models\PedidoExperimental;
-use App\Services\AlunoInscricaoService;
-use App\Services\EvolutionService;
+use App\Models\ExameGraduacao;
 use App\Models\Graduacao;
 use App\Models\PagamentoMensal;
+use App\Models\Parceria;
+use App\Models\PedidoExperimental;
 use App\Models\Polo;
 use App\Models\User;
+use App\Services\AlunoInscricaoService;
+use App\Services\EvolutionService;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Http\Request;
-use Barryvdh\DomPDF\Facade\Pdf;
 
 class AlunoController extends Controller
 {
@@ -48,13 +51,18 @@ class AlunoController extends Controller
         );
 
         $estadoInicial = $data['mensalidade_estado'];
-        unset($data['mensalidade_estado'], $data['criar_acesso_pass']);
+        $parceriaIds = $data['parceria_ids'] ?? null;
+        unset($data['mensalidade_estado'], $data['criar_acesso_pass'], $data['parceria_ids']);
 
         $data['isento_mensalidade'] = ($estadoInicial === 'Isento');
         $data['user_id'] = $acesso['user']->id;
         $data['ativo'] = true;
 
         $aluno = Aluno::create($data);
+
+        if (in_array($request->user()?->role, ['diretor', 'administrativo']) && $parceriaIds !== null) {
+            $this->sincronizarParceriasAluno($aluno, (array) $parceriaIds);
+        }
 
         if ($estadoInicial === 'Pago') {
             PagamentoMensal::create([
@@ -106,13 +114,19 @@ class AlunoController extends Controller
         }
 
         $estadoSelecionado = $data['mensalidade_estado'] ?? null;
-        unset($data['mensalidade_estado'], $data['criar_acesso_email'], $data['criar_acesso_pass']);
+        $temParceriaIds = array_key_exists('parceria_ids', $data);
+        $parceriaIds = $data['parceria_ids'] ?? [];
+        unset($data['mensalidade_estado'], $data['criar_acesso_email'], $data['criar_acesso_pass'], $data['parceria_ids']);
 
         if ($estadoSelecionado !== null) {
             $data['isento_mensalidade'] = ($estadoSelecionado === 'Isento');
         }
 
         $aluno->update($data);
+
+        if (in_array($request->user()?->role, ['diretor', 'administrativo']) && $temParceriaIds) {
+            $this->sincronizarParceriasAluno($aluno, (array) $parceriaIds);
+        }
 
         if ($estadoSelecionado !== null) {
             $mesAtual = now()->month;
@@ -137,6 +151,45 @@ class AlunoController extends Controller
         }
 
         return back(303)->with('success', 'Ficha do atleta atualizada.');
+    }
+
+    private function sincronizarParceriasAluno(Aluno $aluno, array $parceriaIds): void
+    {
+        if (! Schema::hasTable('aluno_parceria') || ! Schema::hasTable('parcerias')) {
+            return;
+        }
+
+        if (! method_exists($aluno, 'parcerias')) {
+            return;
+        }
+
+        $idsLimpos = collect($parceriaIds)
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values();
+
+        $syncData = [];
+        if ($idsLimpos->isNotEmpty()) {
+            $parceriasValidas = Parceria::whereIn('id', $idsLimpos)
+                ->where('ativo', true)
+                ->get();
+
+            foreach ($parceriasValidas as $parceria) {
+                $syncData[$parceria->id] = [
+                    'desconto_percentagem' => round((float) $parceria->desconto_percentagem, 2),
+                ];
+            }
+        }
+
+        $aluno->parcerias()->sync($syncData);
+
+        if (Schema::hasColumn('alunos', 'desconto_parceria_percentagem')) {
+            $totalDesconto = collect($syncData)->sum(fn ($pivot) => (float) ($pivot['desconto_percentagem'] ?? 0));
+            $aluno->update([
+                'desconto_parceria_percentagem' => min(50, round($totalDesconto, 2)),
+            ]);
+        }
     }
 
     public function destroy(Request $request, Aluno $aluno)
@@ -201,7 +254,7 @@ class AlunoController extends Controller
             'data_inicio_cobranca' => now()->startOfMonth()->toDateString(),
         ];
 
-        if (\Illuminate\Support\Facades\Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+        if (Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
             $dadosAluno['indicado_por_aluno_id'] = $pedido->padrinho_aluno_id ?? null;
         }
 
@@ -209,15 +262,14 @@ class AlunoController extends Controller
 
         $pedido->update(['estado' => 'Convertido']);
 
-        // Recalcula e grava o desconto de 10% por amigo ativo na ficha do padrinho
         $msgDesconto = '';
-        if (!empty($pedido->padrinho_aluno_id) && \Illuminate\Support\Facades\Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+        if (!empty($pedido->padrinho_aluno_id) && Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
             $padrinho = Aluno::find($pedido->padrinho_aluno_id);
             if ($padrinho) {
                 $ativos = $padrinho->afilhados()->where('ativo', true)->count();
                 $novoDesconto = min(30, $ativos * 10);
 
-                if (\Illuminate\Support\Facades\Schema::hasColumn('alunos', 'desconto_percentagem')) {
+                if (Schema::hasColumn('alunos', 'desconto_percentagem')) {
                     $padrinho->update(['desconto_percentagem' => max((float) $padrinho->desconto_percentagem, (float) $novoDesconto)]);
                 }
 
@@ -349,7 +401,6 @@ class AlunoController extends Controller
             'observacoes' => $validated['observacoes'] ?? null,
         ]);
 
-        // Atualiza automaticamente o cinto atual e a próxima data prevista se aprovado
         if (in_array($validated['resultado'], ['Aprovado', 'Aprovado com Mérito'])) {
             $aluno->update([
                 'graduacao_id' => $validated['graduacao_id'],
@@ -360,7 +411,7 @@ class AlunoController extends Controller
         return back(303)->with('success', 'Exame registado e graduação do praticante atualizada!');
     }
 
-    public function destroyExame(Request $request, Aluno $aluno, \App\Models\ExameGraduacao $exame)
+    public function destroyExame(Request $request, Aluno $aluno, ExameGraduacao $exame)
     {
         abort_unless(in_array($request->user()->role, ['diretor', 'treinador', 'administrativo']), 403);
         abort_unless($exame->aluno_id === $aluno->id, 404);
@@ -370,7 +421,7 @@ class AlunoController extends Controller
         return back(303)->with('success', 'Registo de exame eliminado do histórico.');
     }
 
-    public function diplomaExame(Request $request, Aluno $aluno, \App\Models\ExameGraduacao $exame)
+    public function diplomaExame(Request $request, Aluno $aluno, ExameGraduacao $exame)
     {
         abort_unless($exame->aluno_id === $aluno->id, 404);
         abort_if($exame->resultado === 'Adiado', 403, 'Apenas exames aprovados emitem diploma.');
@@ -391,7 +442,6 @@ class AlunoController extends Controller
 
         $nomeFicheiro = 'Diploma_' . str($aluno->nome)->slug('_') . '_' . str($exame->graduacao->nome)->slug('_') . '.pdf';
 
-        // stream() abre o PDF diretamente no browser; download() força a transferência
         return $pdf->stream($nomeFicheiro);
     }
 }

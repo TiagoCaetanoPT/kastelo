@@ -23,13 +23,14 @@ const props = defineProps({
     whatsappGrupos: { type: Array, default: () => [] },
     polos: { type: Array, default: () => [] },
     graduacoes: { type: Array, default: () => [] },
+    parcerias: { type: Array, default: () => [] },
     presencasHistorico: { type: Array, default: () => [] },
     eventos: { type: Array, default: () => [] },
 });
 
 const canAdmin = computed(() => ['diretor', 'administrativo'].includes(props.role));
 
-defineEmits(['novo-aluno', 'editar-aluno', 'ir-operacional']);
+defineEmits(['novo-aluno', 'editar-aluno', 'abrir-parcerias', 'ir-operacional']);
 
 const secoesValidas = [
     'overview',
@@ -67,9 +68,11 @@ const alunoDrawer = computed(() => {
                 :kpis="kpis"
                 :polos-count="polos.length"
                 :graduacoes-count="graduacoes.length"
+                :parcerias-count="parcerias.length"
                 :can-tech="canTech"
                 @mudar-secao="secaoAtiva = $event"
                 @novo-aluno="$emit('novo-aluno')"
+                @abrir-parcerias="$emit('abrir-parcerias')"
                 @ir-operacional="$emit('ir-operacional')"
             />
 
@@ -104,6 +107,7 @@ const alunoDrawer = computed(() => {
                     v-else-if="secaoAtiva === 'financeiro'"
                     :alunos="alunos"
                     :polos="polos"
+                    :parcerias="parcerias"
                     :kpis="kpis"
                     @abrir-aluno="alunoSelecionadoId = $event"
                 />

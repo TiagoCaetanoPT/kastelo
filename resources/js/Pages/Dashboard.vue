@@ -15,32 +15,33 @@ import AlunoFormModal from '@/Components/Dojo/AlunoFormModal.vue';
 import CrmDashboardView from '@/Components/Dojo/CrmDashboardView.vue';
 import HistoricoChamadasTab from '@/Components/Dojo/HistoricoChamadasTab.vue';
 import AssiduidadeAnalyticsTab from '@/Components/Dojo/AssiduidadeAnalyticsTab.vue';
+import ParceriasGestaoModal from '@/Components/Dojo/ParceriasGestaoModal.vue';
 
 const props = defineProps({
     role: String,
     utilizador: Object,
-    meuPerfil: Object,
-    alunos: { type: Array, default: () => [] },
-    alunosInativos: { type: Array, default: () => [] },
-    presencasDia: { type: Object, default: () => ({}) },
-    presencasHistorico: { type: Array, default: () => [] },
-    sessoesMes: { type: Number, default: 0 },
-    planos: { type: Array, default: () => [] },
-    pedidos: { type: Array, default: () => [] },
-    eventos: { type: Array, default: () => [] },
+    alunos: Array,
+    alunosInativos: Array,
+    presencasDia: Object,
+    sessoesMes: Number,
+    planos: Array,
+    sessoesTreino: Array,
+    presencasHistorico: Array,
+    pedidos: Array,
+    eventos: Array,
     dataFiltro: String,
-    whatsappGrupos: { type: Array, default: () => [] },
-    polos: { type: Array, default: () => [] },
-    graduacoes: { type: Array, default: () => [] },
-    sessoesTreino: { type: Array, default: () => [] },
+    whatsappGrupos: Array,
+    polos: Array,
+    graduacoes: Array,
+    parcerias: { type: Array, default: () => [] },
+    meuPerfil: Object,
 });
 
 const page = usePage();
 const { toast } = useToast();
 
 const roleNormalizado = computed(() => {
-    const raw = String(props.role || page.props.auth?.user?.role || '').trim().toLowerCase();
-    return raw;
+    return String(props.role || page.props.auth?.user?.role || '').trim().toLowerCase();
 });
 
 const canTech = computed(() => roleNormalizado.value === 'diretor' || roleNormalizado.value === 'treinador');
@@ -70,6 +71,7 @@ watch(activeTab, (novaTab) => {
 const verMinhaConta = ref(false);
 const modalAlunoAberto = ref(false);
 const alunoEmEdicao = ref(null);
+const modalParceriasAberto = ref(false);
 
 function abrirModalAluno(aluno = null) {
     alunoEmEdicao.value = aluno;
@@ -84,7 +86,7 @@ const kpis = computed(() => {
         totalReg += Number(a.sessoes_registadas || 0);
         if (a.mensalidade_estado === 'Pendente') {
             pendentes++;
-            valorPendente += parseFloat(a.mensalidade_valor || 0);
+            valorPendente += parseFloat(a.mensalidade_final ?? a.mensalidade_valor ?? 0);
         }
         if (a.apto_exame) aptosExame++;
     });
@@ -191,9 +193,11 @@ const kpis = computed(() => {
             :whatsapp-grupos="whatsappGrupos"
             :polos="polos"
             :graduacoes="graduacoes"
+            :parcerias="parcerias"
             :presencas-historico="presencasHistorico"
             @novo-aluno="abrirModalAluno()"
             @editar-aluno="abrirModalAluno"
+            @abrir-parcerias="modalParceriasAberto = true"
             @ir-operacional="modoDiretor = 'operacional'"
         />
 
@@ -270,6 +274,19 @@ const kpis = computed(() => {
                         <span>Aulas Experimentais</span>
                         <span v-if="(pedidos || []).length" class="px-2 py-0.5 rounded-full bg-crimson text-white text-[10px]">{{ pedidos.length }}</span>
                     </button>
+
+                    <button
+                        type="button"
+                        v-if="canAdmin"
+                        @click="modalParceriasAberto = true"
+                        :class="modalParceriasAberto ? 'bg-obsidian text-white' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'"
+                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-display font-bold transition cursor-pointer flex items-center gap-2"
+                    >
+                        <span>Parcerias & Descontos</span>
+                        <span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold">
+                            {{ (parcerias || []).length }}
+                        </span>
+                    </button>
                 </div>
 
                 <button
@@ -333,6 +350,14 @@ const kpis = computed(() => {
             />
         </main>
 
+        <!-- MODAL DE GESTÃO DE PARCERIAS & DESCONTOS (DISPONÍVEL EM CRM E OPERACIONAL) -->
+        <ParceriasGestaoModal
+            v-if="canAdmin"
+            :aberto="modalParceriasAberto"
+            :parcerias="parcerias"
+            @fechar="modalParceriasAberto = false"
+        />
+
         <AlunoFormModal
             :aberto="modalAlunoAberto"
             :aluno="alunoEmEdicao"
@@ -340,6 +365,7 @@ const kpis = computed(() => {
             :can-tech="canTech"
             :polos="polos"
             :graduacoes="graduacoes"
+            :parcerias="parcerias"
             @fechar="modalAlunoAberto = false"
         />
     </div>

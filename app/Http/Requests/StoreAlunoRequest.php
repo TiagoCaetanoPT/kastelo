@@ -46,6 +46,9 @@ class StoreAlunoRequest extends FormRequest
             'notas_administrativas' => ['nullable', 'string'],
             'criar_acesso_pass' => ['nullable', 'string', 'min:8'],
             'proximo_exame_previsto' => ['nullable', 'date'],
+            'parceria_ids' => ['nullable', 'array'],
+            'parceria_ids.*' => ['integer', 'exists:parcerias,id'],
+            'desconto_parceria_percentagem' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ];
 
         if ($this->user()?->role === 'diretor') {

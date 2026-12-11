@@ -6,6 +6,7 @@ import FotoPreviewModal from './FotoPreviewModal.vue';
 
 const props = defineProps({
     meuPerfil: Object,
+    podeSimularPagamento: { type: Boolean, default: true },
 });
 
 const { mostrarFeedback } = useToast();
@@ -13,6 +14,7 @@ const { mostrarFeedback } = useToast();
 const abaAtiva = ref('resumo'); // 'resumo' | 'convocatorias' | 'graduacoes' | 'financeiro'
 const fotoAmpliadaAberta = ref(false);
 const enviandoConvocatoriaId = ref(null);
+const simulandoPagamentoId = ref(null);
 
 const iniciais = computed(() => {
     const partes = (props.meuPerfil?.nome || '').trim().split(/\s+/).filter(Boolean);
@@ -68,6 +70,69 @@ const progressoExamePercent = computed(() => {
     return Math.min(100, Math.round((treinos / meta) * 100));
 });
 
+const quotaBase = computed(() => Number(props.meuPerfil?.mensalidade_valor ?? 0));
+
+const afilhadosAtivosCount = computed(() =>
+    (props.meuPerfil?.afilhados || []).filter((a) => Boolean(a.ativo)).length
+);
+
+const descontoAmigosPct = computed(() => {
+    if (props.meuPerfil?.desconto_amigos !== undefined && props.meuPerfil?.desconto_amigos !== null) {
+        return Number(props.meuPerfil.desconto_amigos);
+    }
+    return Math.min(30, afilhadosAtivosCount.value * 10);
+});
+
+const parceriasAtivasAluno = computed(() => {
+    const lista = Array.isArray(props.meuPerfil?.parcerias) ? props.meuPerfil.parcerias : [];
+    return lista.filter((p) => p?.ativo !== false);
+});
+
+const descontoParceriaPct = computed(() => {
+    if (props.meuPerfil?.desconto_parceria !== undefined && props.meuPerfil?.desconto_parceria !== null) {
+        return Number(props.meuPerfil.desconto_parceria);
+    }
+    const soma = parceriasAtivasAluno.value.reduce(
+        (acc, p) => acc + Number(p.desconto_percentagem ?? 0),
+        0
+    );
+    return Math.min(50, Math.max(0, soma));
+});
+
+const descontoTotalPct = computed(() => {
+    if (props.meuPerfil?.desconto_calculado !== undefined && props.meuPerfil?.desconto_calculado !== null) {
+        return Number(props.meuPerfil.desconto_calculado);
+    }
+    return Math.min(100, Math.max(0, descontoAmigosPct.value + descontoParceriaPct.value));
+});
+
+const mensalidadeFinal = computed(() => {
+    if (props.meuPerfil?.mensalidade_final !== undefined && props.meuPerfil?.mensalidade_final !== null) {
+        return Number(props.meuPerfil.mensalidade_final);
+    }
+    return Math.max(0, quotaBase.value * (1 - descontoTotalPct.value / 100));
+});
+
+const valorDescontadoMensal = computed(() =>
+    Math.max(0, quotaBase.value - mensalidadeFinal.value)
+);
+
+const dividaAcumulada = computed(() => Number(props.meuPerfil?.divida_acumulada ?? 0));
+
+const mesesPendentes = computed(() =>
+    Array.isArray(props.meuPerfil?.meses_pendentes) ? props.meuPerfil.meses_pendentes : []
+);
+
+// Alerta apenas quando não está isento e existe dívida / mensalidade pendente
+const temAlertaDivida = computed(() =>
+    !props.meuPerfil?.isento_mensalidade &&
+    (props.meuPerfil?.mensalidade_estado === 'Pendente' || dividaAcumulada.value > 0 || mesesPendentes.value.length > 0)
+);
+
+const pedidosOnlinePendentes = computed(() =>
+    (props.meuPerfil?.pagamentos_online || []).filter((item) => item.estado === 'pendente')
+);
+
 const modalConvidarAmigo = ref(false);
 
 const formAmigo = useForm({
@@ -76,6 +141,37 @@ const formAmigo = useForm({
     idade: '',
     observacoes: '',
 });
+
+const formPagamentoOnline = useForm({
+    metodo: 'multibanco',
+    telemovel: props.meuPerfil?.telefone || '',
+});
+
+function gerarPagamentoOnline() {
+    formPagamentoOnline.post(route('pagamentos-online.store'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            mostrarFeedback('Pedido de pagamento online gerado!');
+        },
+    });
+}
+
+function simularConfirmacaoPagamento(item) {
+    simulandoPagamentoId.value = item.id;
+    router.post(
+        route('pagamentos-online.simular', item.id),
+        {},
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                mostrarFeedback(`Pagamento ${item.order_id} confirmado em modo de simulação!`);
+            },
+            onFinish: () => {
+                simulandoPagamentoId.value = null;
+            },
+        }
+    );
+}
 
 function enviarConviteAmigo() {
     formAmigo.post(route('portal.indicar-amigo'), {
@@ -196,6 +292,140 @@ function responderConvocatoria(conv, estado) {
                 </div>
             </section>
 
+            <!-- ALERTA DE DÍVIDAS / MENSALIDADES EM ATRASO (SÓ QUANDO HÁ DÍVIDA) -->
+            <section
+                v-if="temAlertaDivida"
+                class="bg-red-50 border-2 border-crimson rounded-3xl p-5 sm:p-6 shadow-md space-y-4"
+            >
+                <div class="flex flex-wrap items-start justify-between gap-4">
+                    <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-md bg-crimson text-white text-[10px] font-bold uppercase tracking-wider">
+                                ⚠ Dívida de Mensalidades
+                            </span>
+                            <span
+                                v-if="pedidosOnlinePendentes.length"
+                                class="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold uppercase tracking-wider"
+                            >
+                                {{ pedidosOnlinePendentes.length }} Pedido(s) Online Pendente(s)
+                            </span>
+                        </div>
+
+                        <h2 class="font-display font-bold text-lg sm:text-xl text-obsidian">
+                            {{ dividaAcumulada > 0
+                                ? `Tens ${dividaAcumulada.toFixed(2)} € em dívida`
+                                : 'Tens mensalidade pendente de pagamento' }}
+                        </h2>
+
+                        <p class="text-xs text-gray-700">
+                            Regulariza a tua situação através de Referência Multibanco ou MB WAY — ou simula a confirmação agora em modo de teste.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        @click="abaAtiva = 'financeiro'"
+                        class="px-3.5 py-2 rounded-xl border border-red-200 bg-white hover:bg-red-100/50 text-crimson text-xs font-bold transition cursor-pointer"
+                    >
+                        Ver Histórico & Recibos
+                    </button>
+                </div>
+
+                <!-- Meses em atraso em destaque -->
+                <div v-if="mesesPendentes.length" class="flex flex-wrap gap-2">
+                    <span
+                        v-for="m in mesesPendentes"
+                        :key="`${m.ano}-${m.mes}`"
+                        class="px-3 py-1 rounded-lg bg-white border border-red-200 text-xs font-bold text-crimson"
+                    >
+                        {{ m.label }} ({{ mensalidadeFinal.toFixed(2) }} €)
+                    </span>
+                </div>
+
+                <!-- Formulário rápido de geração de pagamento (Multibanco / MB WAY) -->
+                <form
+                    @submit.prevent="gerarPagamentoOnline"
+                    class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs bg-white/95 p-3.5 rounded-2xl border border-red-200/80"
+                >
+                    <div>
+                        <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Método de Pagamento</label>
+                        <select v-model="formPagamentoOnline.metodo" class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white">
+                            <option value="multibanco">Referência Multibanco</option>
+                            <option value="mbway">MB WAY</option>
+                        </select>
+                    </div>
+
+                    <div v-if="formPagamentoOnline.metodo === 'mbway'">
+                        <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Telemóvel MB WAY</label>
+                        <input
+                            v-model="formPagamentoOnline.telemovel"
+                            type="text"
+                            placeholder="912 345 678"
+                            class="w-full px-3 py-2 rounded-xl border border-gray-300 bg-white"
+                        >
+                    </div>
+
+                    <div :class="formPagamentoOnline.metodo === 'mbway' ? '' : 'sm:col-span-2'">
+                        <button
+                            type="submit"
+                            :disabled="formPagamentoOnline.processing"
+                            class="w-full px-4 py-2.5 rounded-xl bg-crimson hover:bg-crimson-hover disabled:opacity-50 text-white font-display font-bold transition cursor-pointer shadow-xs"
+                        >
+                            {{ formPagamentoOnline.processing
+                                ? 'A gerar pedido...'
+                                : (formPagamentoOnline.metodo === 'mbway'
+                                    ? `Enviar Pedido MB WAY (${mensalidadeFinal.toFixed(2)} €)`
+                                    : `Gerar Referência Multibanco (${mensalidadeFinal.toFixed(2)} €)`) }}
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Pedidos Online Gerados (com botão de Simulação imediata) -->
+                <div
+                    v-if="meuPerfil.pagamentos_online && meuPerfil.pagamentos_online.length"
+                    class="divide-y divide-gray-100 rounded-2xl border border-gray-200 bg-white overflow-hidden text-xs"
+                >
+                    <div
+                        v-for="item in meuPerfil.pagamentos_online"
+                        :key="item.id"
+                        class="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+                    >
+                        <div class="space-y-0.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-bold text-obsidian uppercase">{{ item.metodo }}</span>
+                                <span class="text-[11px] text-gray-400">• {{ item.order_id }}</span>
+                                <span class="text-[11px] font-semibold text-gray-600">• Quota {{ String(item.mes).padStart(2, '0') }}/{{ item.ano }}</span>
+                                <span
+                                    :class="item.estado === 'pago'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-amber-100 text-amber-800'"
+                                    class="px-2 py-0.5 rounded text-[10px] font-bold uppercase"
+                                >
+                                    {{ item.estado }}
+                                </span>
+                            </div>
+
+                            <p v-if="item.metodo === 'multibanco' && item.referencia" class="text-[11px] text-gray-600">
+                                Entidade: <strong>{{ item.entidade }}</strong> • Referência: <strong>{{ item.referencia }}</strong> • Valor: <strong>{{ Number(item.valor).toFixed(2) }} €</strong>
+                            </p>
+                            <p v-else-if="item.metodo === 'mbway'" class="text-[11px] text-gray-600">
+                                Telemóvel: <strong>{{ item.telemovel || '—' }}</strong> • Valor: <strong>{{ Number(item.valor).toFixed(2) }} €</strong>
+                            </p>
+                        </div>
+
+                        <button
+                            v-if="item.estado === 'pendente' && podeSimularPagamento"
+                            type="button"
+                            :disabled="simulandoPagamentoId === item.id"
+                            @click="simularConfirmacaoPagamento(item)"
+                            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold transition cursor-pointer shrink-0"
+                        >
+                            {{ simulandoPagamentoId === item.id ? 'A confirmar...' : '✓ Simular Confirmação' }}
+                        </button>
+                    </div>
+                </div>
+            </section>
+
             <!-- 2. BARRA DE NAVEGAÇÃO POR SEPARADORES -->
             <nav class="flex items-center gap-1.5 p-1.5 bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-x-auto">
                 <button
@@ -235,9 +465,13 @@ function responderConvocatoria(conv, estado) {
                     type="button"
                     @click="abaAtiva = 'financeiro'"
                     :class="abaAtiva === 'financeiro' ? 'bg-obsidian text-white shadow-xs' : 'text-gray-600 hover:bg-gray-100'"
-                    class="px-4 py-2.5 rounded-xl text-xs font-display font-bold transition cursor-pointer whitespace-nowrap"
+                    class="px-4 py-2.5 rounded-xl text-xs font-display font-bold transition cursor-pointer whitespace-nowrap inline-flex items-center gap-2"
                 >
-                    Presenças & Quotas
+                    <span>Presenças & Quotas</span>
+                    <span
+                        v-if="temAlertaDivida"
+                        class="w-2 h-2 rounded-full bg-crimson inline-block"
+                    ></span>
                 </button>
             </nav>
 
@@ -326,30 +560,6 @@ function responderConvocatoria(conv, estado) {
                     </div>
                 </section>
 
-                <!-- ALERTA DE MENSALIDADES EM ATRASO -->
-                <section
-                    v-if="meuPerfil.meses_pendentes && meuPerfil.meses_pendentes.length"
-                    class="bg-red-50/90 border border-red-200 p-5 rounded-2xl space-y-2.5"
-                >
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h3 class="font-display font-bold text-sm text-crimson">
-                            Mensalidades Pendentes de Regularização
-                        </h3>
-                        <span class="px-2.5 py-1 rounded-lg bg-crimson text-white text-xs font-bold">
-                            Total: {{ Number(meuPerfil.divida_acumulada).toFixed(2) }} €
-                        </span>
-                    </div>
-                    <div class="flex flex-wrap gap-2">
-                        <span
-                            v-for="m in meuPerfil.meses_pendentes"
-                            :key="`${m.ano}-${m.mes}`"
-                            class="px-3 py-1 rounded-lg bg-white border border-red-200 text-xs font-bold text-crimson"
-                        >
-                            {{ m.label }} ({{ Number(meuPerfil.mensalidade_final ?? meuPerfil.mensalidade_valor).toFixed(2) }} €)
-                        </span>
-                    </div>
-                </section>
-
                 <!-- 3 KPIS PRINCIPAIS -->
                 <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div
@@ -359,10 +569,10 @@ function responderConvocatoria(conv, estado) {
                         <div class="flex items-center justify-between gap-2">
                             <p class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Situação de Quotas</p>
                             <span
-                                v-if="Number(meuPerfil.desconto_calculado) > 0"
+                                v-if="descontoTotalPct > 0"
                                 class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold"
                             >
-                                -{{ Number(meuPerfil.desconto_calculado).toFixed(0) }}% Desconto
+                                -{{ descontoTotalPct.toFixed(0) }}% Desconto
                             </span>
                         </div>
 
@@ -377,17 +587,17 @@ function responderConvocatoria(conv, estado) {
                             {{ meuPerfil.mensalidade_estado }}
                         </p>
 
-                        <p v-if="meuPerfil.mensalidade_estado === 'Pendente' && Number(meuPerfil.divida_acumulada) > 0"
+                        <p v-if="meuPerfil.mensalidade_estado === 'Pendente' && dividaAcumulada > 0"
                             class="text-xs font-bold text-crimson mt-1">
-                            {{ Number(meuPerfil.divida_acumulada).toFixed(2) }} € em dívida
+                            {{ dividaAcumulada.toFixed(2) }} € em dívida
                         </p>
-                        <p v-else-if="Number(meuPerfil.desconto_calculado) > 0" class="text-xs text-gray-600 mt-1">
+                        <p v-else-if="descontoTotalPct > 0" class="text-xs text-gray-600 mt-1">
                             Quota:
-                            <span class="line-through text-gray-400 mr-1">{{ Number(meuPerfil.mensalidade_valor).toFixed(2) }} €</span>
-                            <strong class="text-emerald-700">{{ Number(meuPerfil.mensalidade_final).toFixed(2) }} € / mês</strong>
+                            <span class="line-through text-gray-400 mr-1">{{ quotaBase.toFixed(2) }} €</span>
+                            <strong class="text-emerald-700">{{ mensalidadeFinal.toFixed(2) }} € / mês</strong>
                         </p>
                         <p v-else class="text-xs text-gray-500 mt-1">
-                            Quota: {{ Number(meuPerfil.mensalidade_valor).toFixed(2) }} € / mês
+                            Quota: {{ quotaBase.toFixed(2) }} € / mês
                         </p>
                     </div>
 
@@ -443,27 +653,33 @@ function responderConvocatoria(conv, estado) {
                     </div>
                 </section>
 
-                <!-- PROGRAMA TRAZ UM AMIGO (DESCONTO + AMIGOS INSCRITOS & CONVIDADOS) -->
+                <!-- DESCONTOS APLICADOS AO ALUNO (PARCERIAS + PROGRAMA TRAZ UM AMIGO) -->
                 <section class="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden">
                     <div class="bg-gradient-to-r from-obsidian to-zinc-900 text-white p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                         <div class="space-y-1.5">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="px-2.5 py-0.5 rounded bg-stoneGold text-obsidian text-[10px] font-bold uppercase tracking-wider">
-                                    Programa Traz um Amigo
+                                    Descontos & Benefícios
                                 </span>
                                 <span
-                                    v-if="Number(meuPerfil.desconto_calculado) > 0"
+                                    v-if="descontoTotalPct > 0"
                                     class="px-2.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold"
                                 >
-                                    ✓ Desconto Ativo: -{{ Number(meuPerfil.desconto_calculado).toFixed(0) }}%
+                                    ✓ Desconto Total Ativo: -{{ descontoTotalPct.toFixed(0) }}%
+                                </span>
+                                <span
+                                    v-else
+                                    class="px-2.5 py-0.5 rounded bg-white/10 text-gray-300 text-[10px] font-bold"
+                                >
+                                    Sem desconto aplicado
                                 </span>
                             </div>
 
                             <h3 class="font-display font-bold text-base sm:text-lg text-white">
-                                Ganha 10% de desconto na mensalidade por cada amigo inscrito!
+                                Os Meus Descontos Aplicados na Mensalidade
                             </h3>
                             <p class="text-xs text-gray-300">
-                                Convida amigos para uma aula experimental gratuita. Por cada amigo ativo no dojo, acumulas 10% de desconto (até 30%).
+                                Consulta aqui todos os descontos ativos na tua quota (protocolos com instituições parceiras e programa Traz um Amigo).
                             </p>
                         </div>
 
@@ -478,66 +694,113 @@ function responderConvocatoria(conv, estado) {
 
                     <div class="p-5 sm:p-6 space-y-5 bg-offwhite/50">
                         <!-- Barra de Cálculo da Mensalidade -->
-                        <div class="grid grid-cols-3 gap-3 text-center text-xs bg-white p-3.5 rounded-xl border border-gray-200">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center text-xs bg-white p-3.5 rounded-xl border border-gray-200">
                             <div>
                                 <span class="block text-[10px] font-bold uppercase text-gray-400">Quota Base</span>
                                 <span class="font-display font-bold text-sm text-obsidian mt-0.5 block">
-                                    {{ Number(meuPerfil.mensalidade_valor).toFixed(2) }} €
+                                    {{ quotaBase.toFixed(2) }} €
                                 </span>
                             </div>
-                            <div class="border-x border-gray-100">
+                            <div class="sm:border-x border-gray-100">
                                 <span class="block text-[10px] font-bold uppercase text-emerald-600">Desconto Aplicado</span>
                                 <span class="font-display font-bold text-sm text-emerald-700 mt-0.5 block">
-                                    -{{ Number(meuPerfil.desconto_calculado || 0).toFixed(0) }}%
-                                    <span v-if="Number(meuPerfil.desconto_calculado) > 0" class="text-[11px] font-normal">
-                                        (-{{ (Number(meuPerfil.mensalidade_valor) - Number(meuPerfil.mensalidade_final)).toFixed(2) }} €)
+                                    -{{ descontoTotalPct.toFixed(0) }}%
+                                    <span v-if="valorDescontadoMensal > 0" class="text-[11px] font-normal block">
+                                        (-{{ valorDescontadoMensal.toFixed(2) }} € / mês)
                                     </span>
                                 </span>
                             </div>
                             <div>
                                 <span class="block text-[10px] font-bold uppercase text-gray-400">Mensalidade Final</span>
                                 <span class="font-display font-bold text-sm text-obsidian mt-0.5 block">
-                                    {{ Number(meuPerfil.mensalidade_final ?? meuPerfil.mensalidade_valor).toFixed(2) }} €
+                                    {{ mensalidadeFinal.toFixed(2) }} €
                                 </span>
                             </div>
                         </div>
 
-                        <!-- Lista de Amigos Inscritos (Afilhados) -->
-                        <div class="space-y-2">
-                            <h4 class="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                                Amigos Inscritos por Ti ({{ meuPerfil.afilhados?.length || 0 }})
-                            </h4>
+                        <!-- Discriminação por Tipo de Desconto -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                            <!-- 1. Parcerias / Instituições Associadas -->
+                            <div class="rounded-xl border border-gray-200 bg-white p-4 space-y-2.5">
+                                <div class="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+                                    <span class="font-display font-bold uppercase tracking-wider text-[11px] text-obsidian">
+                                        Parcerias & Convénios
+                                    </span>
+                                    <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                                        -{{ descontoParceriaPct.toFixed(0) }}%
+                                    </span>
+                                </div>
 
-                            <div v-if="!meuPerfil.afilhados || !meuPerfil.afilhados.length"
-                                class="p-4 rounded-xl border border-dashed border-gray-300 bg-white text-center text-xs text-gray-500">
-                                Ainda não tens amigos inscritos através do teu convite. Clica em <strong>+ Convidar Amigo</strong> para começar!
+                                <div v-if="!parceriasAtivasAluno.length"
+                                    class="p-3 rounded-lg border border-dashed border-gray-200 bg-gray-50/70 text-[11px] text-gray-500">
+                                    Não tens instituições parceiras associadas de momento.
+                                </div>
+
+                                <ul v-else class="space-y-1.5">
+                                    <li
+                                        v-for="p in parceriasAtivasAluno"
+                                        :key="p.id"
+                                        class="px-3 py-2 rounded-lg bg-gray-50 border border-gray-200/70 flex items-center justify-between gap-2"
+                                    >
+                                        <div class="min-w-0">
+                                            <span class="font-bold text-obsidian block truncate">{{ p.nome }}</span>
+                                            <span v-if="p.codigo" class="text-[10px] text-gray-400">
+                                                Código: {{ p.codigo }}
+                                            </span>
+                                        </div>
+                                        <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">
+                                            -{{ Number(p.desconto_percentagem ?? 0).toFixed(0) }}%
+                                        </span>
+                                    </li>
+                                </ul>
                             </div>
 
-                            <ul v-else class="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white overflow-hidden">
-                                <li
-                                    v-for="af in meuPerfil.afilhados"
-                                    :key="af.id"
-                                    class="px-4 py-3 flex items-center justify-between gap-3 text-xs"
-                                >
-                                    <div>
-                                        <span class="font-bold text-obsidian block">{{ af.nome }}</span>
-                                        <span class="text-[11px] text-gray-500">
-                                            {{ af.polo || meuPerfil.polo }}
-                                            <span v-if="af.graduacao"> • {{ af.graduacao }}</span>
-                                            <span v-if="af.created_at"> • Inscrito em {{ new Date(af.created_at).toLocaleDateString('pt-PT') }}</span>
-                                        </span>
-                                    </div>
-
-                                    <span
-                                        :class="af.ativo
-                                            ? 'bg-emerald-100 text-emerald-800'
-                                            : 'bg-gray-100 text-gray-500'"
-                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0"
-                                    >
-                                        {{ af.ativo ? '✓ Ativo (-10%)' : 'Inativo' }}
+                            <!-- 2. Programa Traz um Amigo -->
+                            <div class="rounded-xl border border-gray-200 bg-white p-4 space-y-2.5">
+                                <div class="flex items-center justify-between gap-2 border-b border-gray-100 pb-2">
+                                    <span class="font-display font-bold uppercase tracking-wider text-[11px] text-obsidian">
+                                        Programa Traz um Amigo
                                     </span>
-                                </li>
-                            </ul>
+                                    <span class="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                                        -{{ descontoAmigosPct.toFixed(0) }}%
+                                    </span>
+                                </div>
+
+                                <p class="text-[11px] text-gray-500">
+                                    Ganha <strong>10%</strong> por cada amigo inscrito e ativo no dojo (máximo de 30%).
+                                </p>
+
+                                <div v-if="!meuPerfil.afilhados || !meuPerfil.afilhados.length"
+                                    class="p-3 rounded-lg border border-dashed border-gray-200 bg-gray-50/70 text-[11px] text-gray-500">
+                                    Ainda não tens amigos inscritos através do teu convite. Clica em <strong>+ Convidar Amigo</strong> para começar!
+                                </div>
+
+                                <ul v-else class="divide-y divide-gray-100 rounded-lg border border-gray-200/80 overflow-hidden">
+                                    <li
+                                        v-for="af in meuPerfil.afilhados"
+                                        :key="af.id"
+                                        class="px-3 py-2 flex items-center justify-between gap-2"
+                                    >
+                                        <div class="min-w-0">
+                                            <span class="font-bold text-obsidian block truncate">{{ af.nome }}</span>
+                                            <span class="text-[10px] text-gray-500 block truncate">
+                                                {{ af.polo || meuPerfil.polo }}
+                                                <span v-if="af.graduacao"> • {{ af.graduacao }}</span>
+                                                <span v-if="af.created_at"> • Desde {{ new Date(af.created_at).toLocaleDateString('pt-PT') }}</span>
+                                            </span>
+                                        </div>
+
+                                        <span
+                                            :class="af.ativo
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : 'bg-gray-100 text-gray-500'"
+                                            class="px-2 py-0.5 rounded text-[10px] font-bold shrink-0"
+                                        >
+                                            {{ af.ativo ? '✓ Ativo (-10%)' : 'Inativo' }}
+                                        </span>
+                                    </li>
+                                </ul>
+                            </div>
                         </div>
 
                         <!-- Convites em Curso (Aguardar Aula Experimental / Inscrição) -->
@@ -742,101 +1005,153 @@ function responderConvocatoria(conv, estado) {
             </div>
 
             <!-- ========================================================= -->
-            <!-- ABA 4: PRESENÇAS & QUOTAS                                 -->
+            <!-- ABA 4: PRESENÇAS, QUOTAS & PAGAMENTOS ONLINE              -->
             <!-- ========================================================= -->
-            <div v-if="abaAtiva === 'financeiro'" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <!-- Coluna Esquerda: Histórico de Mensalidades -->
-                <section class="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden flex flex-col">
-                    <div class="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between">
-                        <h3 class="font-display font-bold text-base text-obsidian">Histórico de Mensalidades</h3>
-                        <span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs font-bold">
-                            {{ meuPerfil.pagamentos?.length || 0 }}
+            <div v-if="abaAtiva === 'financeiro'" class="space-y-6">
+                <!-- Pagamento Online (Multibanco / MB WAY + Simulação) — só quando há pagamento pendente -->
+                <section
+                    v-if="!meuPerfil.isento_mensalidade && temAlertaDivida"
+                    class="bg-white rounded-2xl border border-gray-200 shadow-2xs p-5 space-y-4"
+                >
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                        <div>
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-stoneGold">
+                                Pagamentos Online
+                            </span>
+                            <h3 class="font-display font-bold text-base text-obsidian">
+                                Multibanco & MB WAY
+                            </h3>
+                        </div>
+                        <span class="text-xs text-gray-500">
+                            Valor de referência: <strong class="text-obsidian">{{ mensalidadeFinal.toFixed(2) }} €</strong>
                         </span>
                     </div>
+                
+                    <form @submit.prevent="gerarPagamentoOnline" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Método</label>
+                            <select v-model="formPagamentoOnline.metodo" class="w-full px-3 py-2 rounded-xl border border-gray-300">
+                                <option value="multibanco">Referência Multibanco</option>
+                                <option value="mbway">MB WAY</option>
+                            </select>
+                        </div>
+                    
+                        <div v-if="formPagamentoOnline.metodo === 'mbway'">
+                            <label class="block text-[10px] font-bold uppercase text-gray-500 mb-1">Telemóvel MB WAY</label>
+                            <input
+                                v-model="formPagamentoOnline.telemovel"
+                                type="text"
+                                placeholder="912 345 678"
+                                class="w-full px-3 py-2 rounded-xl border border-gray-300"
+                            >
+                        </div>
+                    
+                        <div :class="formPagamentoOnline.metodo === 'mbway' ? '' : 'sm:col-span-2'">
+                            <button
+                                type="submit"
+                                :disabled="formPagamentoOnline.processing"
+                                class="w-full px-4 py-2 rounded-xl bg-crimson hover:bg-crimson-hover disabled:opacity-50 text-white font-bold transition cursor-pointer"
+                            >
+                                Gerar Pedido de Pagamento
+                            </button>
+                        </div>
+                    </form>
+                </section>
 
-                    <div v-if="!meuPerfil.pagamentos || !meuPerfil.pagamentos.length"
-                        class="p-8 text-center text-sm text-gray-500">
-                        Sem registos no histórico de mensalidades.
-                    </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Coluna Esquerda: Histórico de Mensalidades -->
+                    <section class="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden flex flex-col">
+                        <div class="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="font-display font-bold text-base text-obsidian">Histórico de Mensalidades</h3>
+                            <span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs font-bold">
+                                {{ meuPerfil.pagamentos?.length || 0 }}
+                            </span>
+                        </div>
 
-                    <ul v-else class="divide-y divide-gray-100 max-h-[460px] overflow-y-auto">
-                        <li
-                            v-for="pag in meuPerfil.pagamentos"
-                            :key="pag.id"
-                            class="px-5 py-3.5 flex items-center justify-between gap-3 text-sm"
-                        >
-                            <div>
-                                <div class="flex items-center gap-2">
-                                    <span class="font-bold text-obsidian">
-                                        {{ String(pag.mes).padStart(2, '0') }}/{{ pag.ano }}
-                                    </span>
-                                    <span v-if="pag.numero_recibo"
-                                        class="px-2 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-bold">
-                                        {{ pag.numero_recibo }}
+                        <div v-if="!meuPerfil.pagamentos || !meuPerfil.pagamentos.length"
+                            class="p-8 text-center text-sm text-gray-500">
+                            Sem registos no histórico de mensalidades.
+                        </div>
+
+                        <ul v-else class="divide-y divide-gray-100 max-h-[460px] overflow-y-auto">
+                            <li
+                                v-for="pag in meuPerfil.pagamentos"
+                                :key="pag.id"
+                                class="px-5 py-3.5 flex items-center justify-between gap-3 text-sm"
+                            >
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-bold text-obsidian">
+                                            {{ String(pag.mes).padStart(2, '0') }}/{{ pag.ano }}
+                                        </span>
+                                        <span v-if="pag.numero_recibo"
+                                            class="px-2 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-bold">
+                                            {{ pag.numero_recibo }}
+                                        </span>
+                                    </div>
+                                    <span v-if="pag.pago_em" class="text-xs text-gray-500 block mt-0.5">
+                                        {{ pag.estado === 'Isento' ? 'Registado em' : 'Pago em' }} {{ new Date(pag.pago_em).toLocaleDateString('pt-PT') }}
                                     </span>
                                 </div>
-                                <span v-if="pag.pago_em" class="text-xs text-gray-500 block mt-0.5">
-                                    {{ pag.estado === 'Isento' ? 'Registado em' : 'Pago em' }} {{ new Date(pag.pago_em).toLocaleDateString('pt-PT') }}
-                                </span>
-                            </div>
 
-                            <div class="flex items-center gap-2">
-                                <span class="font-bold text-obsidian">{{ Number(pag.valor).toFixed(2) }} €</span>
-                                <span
-                                    :class="pag.estado === 'Isento' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'"
-                                    class="px-2 py-0.5 rounded-md text-[11px] font-bold"
-                                >
-                                    {{ pag.estado }}
-                                </span>
-                                <a
-                                    v-if="pag.tem_recibo || pag.recibo_pdf_path || pag.recibo_path"
-                                    :href="route('pagamentos.recibo.download', pag.id)"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    class="px-2.5 py-1 rounded-lg bg-obsidian hover:bg-crimson text-white text-[11px] font-bold transition"
-                                >
-                                    PDF
-                                </a>
-                            </div>
-                        </li>
-                    </ul>
-                </section>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-bold text-obsidian">{{ Number(pag.valor).toFixed(2) }} €</span>
+                                    <span
+                                        :class="pag.estado === 'Isento' ? 'bg-blue-100 text-blue-800' : 'bg-emerald-100 text-emerald-800'"
+                                        class="px-2.5 py-0.5 rounded-md text-[11px] font-bold"
+                                    >
+                                        {{ pag.estado }}
+                                    </span>
+                                    <a
+                                        v-if="pag.tem_recibo || pag.recibo_pdf_path || pag.recibo_path"
+                                        :href="route('pagamentos.recibo.download', pag.id)"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="px-2.5 py-1 rounded-lg bg-obsidian hover:bg-crimson text-white text-[11px] font-bold transition"
+                                    >
+                                        PDF
+                                    </a>
+                                </div>
+                            </li>
+                        </ul>
+                    </section>
 
-                <!-- Coluna Direita: Histórico de Presenças -->
-                <section class="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden flex flex-col">
-                    <div class="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between">
-                        <h3 class="font-display font-bold text-base text-obsidian">Histórico de Presenças</h3>
-                        <span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs font-bold">
-                            {{ meuPerfil.presencas?.length || 0 }}
-                        </span>
-                    </div>
-
-                    <div v-if="!meuPerfil.presencas || !meuPerfil.presencas.length"
-                        class="p-8 text-center text-sm text-gray-500">
-                        Sem registos de presença na ficha.
-                    </div>
-
-                    <ul v-else class="divide-y divide-gray-100 max-h-[460px] overflow-y-auto">
-                        <li
-                            v-for="p in meuPerfil.presencas"
-                            :key="p.id"
-                            class="px-5 py-3.5 flex items-center justify-between text-sm"
-                        >
-                            <div>
-                                <span class="font-semibold text-obsidian">
-                                    {{ new Date(p.data_treino).toLocaleDateString('pt-PT') }}
-                                </span>
-                                <span class="text-xs text-gray-500 ml-2">• {{ p.polo }}</span>
-                            </div>
-                            <span
-                                :class="p.estado === 'Presente' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-crimson'"
-                                class="px-2.5 py-1 rounded-lg text-xs font-bold"
-                            >
-                                {{ p.estado }}
+                    <!-- Coluna Direita: Histórico de Presenças -->
+                    <section class="bg-white rounded-2xl border border-gray-200 shadow-2xs overflow-hidden flex flex-col">
+                        <div class="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between">
+                            <h3 class="font-display font-bold text-base text-obsidian">Histórico de Presenças</h3>
+                            <span class="px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs font-bold">
+                                {{ meuPerfil.presencas?.length || 0 }}
                             </span>
-                        </li>
-                    </ul>
-                </section>
+                        </div>
+
+                        <div v-if="!meuPerfil.presencas || !meuPerfil.presencas.length"
+                            class="p-8 text-center text-sm text-gray-500">
+                            Sem registos de presença na ficha.
+                        </div>
+
+                        <ul v-else class="divide-y divide-gray-100 max-h-[460px] overflow-y-auto">
+                            <li
+                                v-for="p in meuPerfil.presencas"
+                                :key="p.id"
+                                class="px-5 py-3.5 flex items-center justify-between text-sm"
+                            >
+                                <div>
+                                    <span class="font-semibold text-obsidian">
+                                        {{ new Date(p.data_treino).toLocaleDateString('pt-PT') }}
+                                    </span>
+                                    <span class="text-xs text-gray-500 ml-2">• {{ p.polo }}</span>
+                                </div>
+                                <span
+                                    :class="p.estado === 'Presente' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-crimson'"
+                                    class="px-2.5 py-1 rounded-lg text-xs font-bold"
+                                >
+                                    {{ p.estado }}
+                                </span>
+                            </li>
+                        </ul>
+                    </section>
+                </div>
             </div>
         </template>
 
@@ -932,4 +1247,4 @@ function responderConvocatoria(conv, estado) {
             </form>
         </div>
     </main>
-</template> 
+</template>

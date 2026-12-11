@@ -7,10 +7,11 @@ import FotoPreviewModal from './FotoPreviewModal.vue';
 
 const props = defineProps({
     aluno: { type: Object, default: null },
-    canAdmin: { type: Boolean, default: true },
-    canTech: { type: Boolean, default: false },
+    canAdmin: Boolean,
+    canTech: Boolean,
     polos: { type: Array, default: () => [] },
     graduacoes: { type: Array, default: () => [] },
+    parcerias: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(['fechar', 'editar']);

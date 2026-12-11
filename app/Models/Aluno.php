@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Schema;
@@ -38,6 +39,7 @@ class Aluno extends Model
         'faturacao_localidade',
         'escalao',
         'polo_id',
+        'parceria_id',
         'graduacao_id',
         'mensalidade_valor',
         'data_inicio_cobranca',
@@ -52,6 +54,7 @@ class Aluno extends Model
         'proximo_exame_previsto',
         'indicado_por_aluno_id',
         'desconto_percentagem',
+        'desconto_parceria_percentagem',
     ];
 
     protected $casts = [
@@ -61,6 +64,7 @@ class Aluno extends Model
         'isento_mensalidade' => 'boolean',
         'mensalidade_valor' => 'decimal:2',
         'desconto_percentagem' => 'decimal:2',
+        'desconto_parceria_percentagem' => 'decimal:2',
         'data_inicio_cobranca' => 'date',
         'proximo_exame_previsto' => 'date:Y-m-d',
     ];
@@ -77,6 +81,8 @@ class Aluno extends Model
         'idade',
         'escalao_fnkp',
         'treinos_desde_ultimo_exame',
+        'desconto_amigos',
+        'desconto_parceria',
         'desconto_calculado',
         'mensalidade_final',
     ];
@@ -111,14 +117,14 @@ class Aluno extends Model
     public static function recalcularDescontoPadrinho(int $padrinhoId): void
     {
         if (
-            ! Schema::hasColumn('alunos', 'indicado_por_aluno_id') ||
-            ! Schema::hasColumn('alunos', 'desconto_percentagem')
+            !Schema::hasColumn('alunos', 'indicado_por_aluno_id') ||
+            !Schema::hasColumn('alunos', 'desconto_percentagem')
         ) {
             return;
         }
 
         $padrinho = static::find($padrinhoId);
-        if (! $padrinho) {
+        if (!$padrinho) {
             return;
         }
 
@@ -133,27 +139,6 @@ class Aluno extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    public function getDescontoCalculadoAttribute(): float
-    {
-        if (! Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
-            return (float) ($this->desconto_percentagem ?? 0);
-        }
-
-        $ativos = $this->relationLoaded('afilhados')
-            ? $this->afilhados->where('ativo', true)->count()
-            : $this->afilhadosAtivos()->count();
-
-        return (float) min(30, $ativos * 10);
-    }
-
-    public function getMensalidadeFinalAttribute(): float
-    {
-        $base = (float) $this->mensalidade_valor;
-        $desconto = $this->desconto_calculado;
-
-        return round($base * (1 - ($desconto / 100)), 2);
     }
 
     public function presencas(): HasMany
@@ -171,7 +156,7 @@ class Aluno extends Model
      */
     public function obterMesesPendentes(): array
     {
-        if (! $this->ativo || $this->isento_mensalidade) {
+        if (!$this->ativo || $this->isento_mensalidade) {
             return [];
         }
 
@@ -195,7 +180,7 @@ class Aluno extends Model
         $cursor = $inicio->copy();
         while ($cursor->lte($fim)) {
             $chave = $cursor->format('Y-m');
-            if (! isset($chavesRegularizadas[$chave])) {
+            if (!isset($chavesRegularizadas[$chave])) {
                 $pendentes[] = [
                     'ano' => (int) $cursor->year,
                     'mes' => (int) $cursor->month,
@@ -210,7 +195,7 @@ class Aluno extends Model
 
     protected function mesesEmAtraso(): Attribute
     {
-        return Attribute::get(fn () => count($this->obterMesesPendentes()));
+        return Attribute::get(fn() => count($this->obterMesesPendentes()));
     }
 
     protected function dividaAcumulada(): Attribute
@@ -247,7 +232,7 @@ class Aluno extends Model
 
     protected function mesesPendentes(): Attribute
     {
-        return Attribute::get(fn () => $this->obterMesesPendentes());
+        return Attribute::get(fn() => $this->obterMesesPendentes());
     }
 
     public function poloRelacao()
@@ -273,7 +258,7 @@ class Aluno extends Model
     protected function fotoUrl(): Attribute
     {
         return Attribute::get(function () {
-            if (! $this->foto_path) {
+            if (!$this->foto_path) {
                 return null;
             }
 
@@ -298,7 +283,7 @@ class Aluno extends Model
      */
     public function getEscalaoFnkpAttribute(): string
     {
-        if (! $this->data_nascimento) {
+        if (!$this->data_nascimento) {
             return 'Sem data nasc.';
         }
 
@@ -360,5 +345,78 @@ class Aluno extends Model
     public function afilhadosAtivos()
     {
         return $this->hasMany(Aluno::class, 'indicado_por_aluno_id')->where('ativo', true);
+    }
+
+    public function parceria(): BelongsTo
+    {
+        return $this->belongsTo(Parceria::class, 'parceria_id');
+    }
+
+    public function parcerias(): BelongsToMany
+    {
+        return $this->belongsToMany(Parceria::class, 'aluno_parceria')
+            ->withPivot('desconto_percentagem')
+            ->withTimestamps();
+    }
+
+    public function getDescontoAmigosAttribute(): float
+    {
+        if (!Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
+            return 0.0;
+        }
+
+        $ativos = $this->relationLoaded('afilhados')
+            ? $this->afilhados->where('ativo', true)->count()
+            : $this->afilhadosAtivos()->count();
+
+        return (float) min(30, $ativos * 10);
+    }
+
+    public function getDescontoParceriaAttribute(): float
+    {
+        $somaPivot = 0.0;
+
+        if (Schema::hasTable('aluno_parceria')) {
+            $colecaoParcerias = $this->relationLoaded('parcerias')
+                ? $this->parcerias
+                : $this->parcerias()->get();
+
+            foreach ($colecaoParcerias as $parceriaItem) {
+                if (isset($parceriaItem->ativo) && !$parceriaItem->ativo) {
+                    continue;
+                }
+                $percent = $parceriaItem->pivot?->desconto_percentagem ?? $parceriaItem->desconto_percentagem ?? 0;
+                $somaPivot += (float) $percent;
+            }
+        }
+
+        if ($somaPivot > 0) {
+            return (float) min(50, round($somaPivot, 2));
+        }
+
+        $viaRelacaoSingular = Schema::hasTable('parcerias') && ($this->parceria?->ativo ?? true)
+            ? (float) ($this->parceria?->desconto_percentagem ?? 0)
+            : 0.0;
+
+        $viaColuna = Schema::hasColumn('alunos', 'desconto_parceria_percentagem')
+            ? (float) ($this->desconto_parceria_percentagem ?? 0)
+            : 0.0;
+
+        return (float) min(50, max($viaRelacaoSingular, $viaColuna));
+    }
+
+    public function getDescontoCalculadoAttribute(): float
+    {
+        $total = $this->desconto_amigos + $this->desconto_parceria;
+
+        return (float) min(100, max(0, $total));
+    }
+
+    public function getMensalidadeFinalAttribute(): float
+    {
+        $base = (float) $this->mensalidade_valor;
+        $desconto = $this->desconto_calculado;
+
+        return round(max(0, $base * (1 - ($desconto / 100))), 2);
     }
 }

@@ -9,6 +9,7 @@ const props = defineProps({
     canTech: Boolean,
     polos: { type: Array, default: () => [] },
     graduacoes: { type: Array, default: () => [] },
+    parcerias: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(['fechar']);
@@ -43,8 +44,10 @@ const form = useForm({
     faturacao_localidade: '',
     escalao: 'Jovem (7-13)',
     polo_id: poloPadraoId.value,
+    parceria_ids: [],
     graduacao_id: graduacaoPadraoId.value,
     mensalidade_valor: 30,
+    desconto_parceria_percentagem: 0,
     mensalidade_estado: 'Pendente',
     seguro_estado: 'Pendente',
     apto_exame: false,
@@ -55,15 +58,38 @@ const form = useForm({
     criar_acesso_pass: '',
     foto: null,
     remover_foto: false,
-    proximo_exame_previsto: props.aluno?.proximo_exame_previsto ?? '',
+    proximo_exame_previsto: '',
 });
 
-// Graduação atualmente selecionada (para pré-visualização da cor do cinto)
 const graduacaoSelecionada = computed(() =>
     props.graduacoes.find((g) => g.id === form.graduacao_id) || null
 );
 
-// Cálculo exato da idade
+const parceriasAtivasDisponiveis = computed(() =>
+    (props.parcerias || []).filter((p) => Boolean(p.ativo))
+);
+
+const parceriasSelecionadas = computed(() => {
+    const ids = (form.parceria_ids || []).map(Number);
+    return parceriasAtivasDisponiveis.value.filter((p) => ids.includes(Number(p.id)));
+});
+
+const descontoParceriaPercent = computed(() => {
+    const soma = parceriasSelecionadas.value.reduce(
+        (acc, p) => acc + Number(p.desconto_percentagem ?? 0),
+        0
+    );
+    return Math.min(50, Math.max(0, soma));
+});
+
+watch(
+    descontoParceriaPercent,
+    (novoDesconto) => {
+        form.desconto_parceria_percentagem = Number(novoDesconto.toFixed(2));
+    },
+    { immediate: true }
+);
+
 const idadeCalculada = computed(() => {
     if (!form.data_nascimento) return null;
     const nasc = new Date(form.data_nascimento);
@@ -79,7 +105,6 @@ const idadeCalculada = computed(() => {
 
 const ehMenor = computed(() => idadeCalculada.value !== null && idadeCalculada.value < 18);
 
-// Sugestão automática de escalão com base na idade
 const escalaoSugerido = computed(() => {
     if (idadeCalculada.value === null) return null;
     if (idadeCalculada.value <= 6) return 'Infantil (4-6)';
@@ -87,11 +112,18 @@ const escalaoSugerido = computed(() => {
     return 'Adultos (+14)';
 });
 
-// Cálculo em tempo real do desconto e mensalidade final (considerando alterações no input de mensalidade base)
-const descontoAtivoPercent = computed(() => {
+const descontoAmigosPercent = computed(() => {
     if (!props.aluno) return 0;
-    return Number(props.aluno.desconto_calculado ?? props.aluno.desconto_percentagem ?? 0);
+    if (props.aluno.desconto_amigos !== undefined && props.aluno.desconto_amigos !== null) {
+        return Number(props.aluno.desconto_amigos);
+    }
+    const ativos = (props.aluno.afilhados || []).filter((a) => Boolean(a.ativo)).length;
+    return Math.min(30, ativos * 10);
 });
+
+const descontoAtivoPercent = computed(() =>
+    Math.min(100, Math.max(0, descontoAmigosPercent.value + descontoParceriaPercent.value))
+);
 
 const mensalidadeFinalCalculada = computed(() => {
     const base = Number(form.mensalidade_valor || 0);
@@ -99,7 +131,6 @@ const mensalidadeFinalCalculada = computed(() => {
     return Math.max(0, base * (1 - desc / 100));
 });
 
-// Definição das abas visíveis consoante permissões e indicadores de erro
 const abas = computed(() => {
     const lista = [
         {
@@ -133,6 +164,8 @@ const abas = computed(() => {
                 badge: descontoAtivoPercent.value > 0 ? `-${descontoAtivoPercent.value.toFixed(0)}%` : null,
                 temErro: Boolean(
                     form.errors.mensalidade_valor ||
+                    form.errors.parceria_ids ||
+                    form.errors.desconto_parceria_percentagem ||
                     form.errors.seguro_estado ||
                     form.errors.criar_acesso_email ||
                     form.errors.criar_acesso_pass
@@ -181,12 +214,18 @@ watch(
             form.faturacao_localidade = aluno.faturacao_localidade ?? '';
             form.escalao = aluno.escalao ?? 'Jovem (7-13)';
             form.polo_id = aluno.polo_id ?? poloPadraoId.value;
+            form.parceria_ids = Array.isArray(aluno.parcerias)
+                ? aluno.parcerias.map((p) => Number(p.id))
+                : (aluno.parceria_id ? [Number(aluno.parceria_id)] : []);
             form.graduacao_id = aluno.graduacao_id ?? graduacaoPadraoId.value;
-            form.valor = Number(aluno.mensalidade_final ?? aluno.mensalidade_valor ?? 30);
             form.mensalidade_valor = Number(aluno.mensalidade_valor ?? 30);
+            form.desconto_parceria_percentagem = Number(aluno.desconto_parceria_percentagem ?? 0);
             form.mensalidade_estado = aluno.mensalidade_estado ?? 'Pendente';
             form.seguro_estado = aluno.seguro_estado ?? 'Pendente';
             form.apto_exame = Boolean(aluno.apto_exame);
+            form.proximo_exame_previsto = aluno.proximo_exame_previsto
+                ? String(aluno.proximo_exame_previsto).slice(0, 10)
+                : '';
             form.notas = aluno.notas ?? '';
             form.notas_administrativas = aluno.notas_administrativas ?? '';
             form.notas_tecnicas = aluno.notas_tecnicas ?? '';
@@ -201,8 +240,10 @@ watch(
             form.localidade = 'Leiria';
             form.escalao = 'Jovem (7-13)';
             form.polo_id = poloPadraoId.value;
+            form.parceria_ids = [];
             form.graduacao_id = graduacaoPadraoId.value;
             form.mensalidade_valor = 30;
+            form.desconto_parceria_percentagem = 0;
             form.mensalidade_estado = 'Pendente';
             form.seguro_estado = 'Pendente';
             form.apto_exame = false;
@@ -226,9 +267,19 @@ function submeter() {
         },
     };
 
+    const idsNormalizados = Array.from(
+        new Set((form.parceria_ids || []).map((id) => Number(id)).filter((id) => id > 0))
+    );
+
+    form.transform((data) => ({
+        ...data,
+        parceria_ids: idsNormalizados,
+        desconto_parceria_percentagem: Number(descontoParceriaPercent.value.toFixed(2)),
+        ...(props.aluno?.id ? { _method: 'PUT' } : {}),
+    }));
+
     if (props.aluno?.id) {
-        form.transform((data) => ({ ...data, _method: 'PUT' }))
-            .post(route('alunos.update', props.aluno.id), opcoes);
+        form.post(route('alunos.update', props.aluno.id), opcoes);
     } else {
         form.post(route('alunos.store'), opcoes);
     }
@@ -250,19 +301,18 @@ function removerFotoAtual() {
 </script>
 
 <template>
-    <div v-if="aberto" @click.self="emit('fechar')"
+    <div v-if="aberto"
         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian/80 backdrop-blur-xs overflow-y-auto">
         <div class="relative w-full max-w-3xl rounded-2xl bg-white text-obsidian shadow-2xl border border-gray-200 overflow-hidden my-6 flex flex-col max-h-[90vh]">
-            
+
             <!-- Cabeçalho -->
             <div class="px-6 py-4 bg-obsidian text-white flex items-center justify-between shrink-0">
                 <div class="flex items-center gap-3.5">
-                    <!-- Avatar / Iniciais -->
                     <div class="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center font-display font-bold text-sm text-stoneGold overflow-hidden shrink-0">
                         <img
-                            v-if="aluno && aluno.foto_url"
-                            :src="aluno.foto_url"
-                            :alt="aluno.nome"
+                            v-if="previewFoto || (aluno && aluno.foto_url)"
+                            :src="previewFoto || aluno.foto_url"
+                            :alt="aluno?.nome || form.nome"
                             class="w-full h-full object-cover"
                         />
                         <span v-else>{{ (form.nome || 'NP').slice(0, 2).toUpperCase() }}</span>
@@ -310,8 +360,7 @@ function removerFotoAtual() {
 
             <!-- Corpo do Formulário -->
             <form @submit.prevent="submeter" class="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
-                
-                <!-- Resumo de Erros Global -->
+
                 <div v-if="Object.keys(form.errors).length > 0"
                     class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-crimson text-xs space-y-1">
                     <p class="font-bold">Existem campos que precisam de atenção:</p>
@@ -320,11 +369,8 @@ function removerFotoAtual() {
                     </ul>
                 </div>
 
-                <!-- =========================================================
-                     ABA 1: ENQUADRAMENTO TÉCNICO & LOCAL DE TREINO
-                     ========================================================= -->
+                <!-- ABA 1: TÉCNICO & POLO -->
                 <div v-show="abaAtiva === 'desportivo'" class="space-y-5">
-                    <!-- Cartão Visual do Cinto Atual -->
                     <div class="p-4 rounded-2xl bg-offwhite border border-gray-200/90 flex flex-wrap items-center justify-between gap-4">
                         <div class="flex items-center gap-3.5">
                             <div class="w-16 h-6 rounded-md border border-gray-300 shadow-xs relative overflow-hidden shrink-0"
@@ -339,7 +385,6 @@ function removerFotoAtual() {
                             </div>
                         </div>
 
-                        <!-- Toggle Apto para Exame -->
                         <label class="flex items-center gap-3 px-3.5 py-2 rounded-xl bg-white border border-gray-200 cursor-pointer select-none">
                             <input v-model="form.apto_exame" type="checkbox" class="sr-only peer">
                             <div class="w-9 h-5 bg-gray-200 rounded-full peer peer-checked:bg-emerald-600 relative transition after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
@@ -383,7 +428,6 @@ function removerFotoAtual() {
                         </div>
                     </div>
 
-                    <!-- Sugestão inteligente de escalão quando a idade não coincide -->
                     <div v-if="escalaoSugerido && escalaoSugerido !== form.escalao && form.escalao !== 'Competição' && form.escalao !== 'Escolas / ATL'"
                         class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-amber-900">
                         <span>
@@ -395,7 +439,6 @@ function removerFotoAtual() {
                         </button>
                     </div>
 
-                    <!-- Nome e Telemóvel em destaque também na aba 1 ao criar novo atleta -->
                     <div v-if="!aluno && canAdmin" class="pt-3 border-t border-gray-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block font-bold text-gray-700 mb-1.5">Nome Completo do Atleta *</label>
@@ -410,16 +453,14 @@ function removerFotoAtual() {
                     </div>
                 </div>
 
-                <!-- =========================================================
-                     ABA 2: IDENTIFICAÇÃO & ENCARREGADO DE EDUCAÇÃO
-                     ========================================================= -->
+                <!-- ABA 2: IDENTIFICAÇÃO & ENCARREGADO -->
                 <div v-if="canAdmin" v-show="abaAtiva === 'pessoal'" class="space-y-5">
                     <div class="flex items-center gap-4 p-3.5 rounded-xl bg-gray-50 border border-gray-200">
                         <div class="w-16 h-16 rounded-2xl bg-obsidian text-white flex items-center justify-center overflow-hidden shrink-0 border border-gray-300">
                             <img v-if="previewFoto" :src="previewFoto" alt="Foto do aluno" class="w-full h-full object-cover" />
                             <span v-else class="font-display font-bold text-sm text-stoneGold">FOTO</span>
                         </div>
-                    
+
                         <div class="space-y-1.5">
                             <p class="text-xs font-bold text-obsidian">Fotografia do Praticante</p>
                             <div class="flex flex-wrap items-center gap-2">
@@ -488,7 +529,6 @@ function removerFotoAtual() {
                         </div>
                     </div>
 
-                    <!-- Bloco Encarregado de Educação -->
                     <div :class="ehMenor ? 'bg-amber-50/60 border-amber-200' : 'bg-gray-50 border-gray-200/80'"
                         class="space-y-3.5 p-4 rounded-2xl border transition">
                         <div class="flex items-center justify-between">
@@ -525,9 +565,7 @@ function removerFotoAtual() {
                     </div>
                 </div>
 
-                <!-- =========================================================
-                     ABA 3: MORADA & DADOS DE FATURAÇÃO
-                     ========================================================= -->
+                <!-- ABA 3: MORADA & FATURAÇÃO -->
                 <div v-if="canAdmin" v-show="abaAtiva === 'morada'" class="space-y-5">
                     <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
                         <div class="sm:col-span-2">
@@ -583,9 +621,7 @@ function removerFotoAtual() {
                     </div>
                 </div>
 
-                <!-- =========================================================
-                     ABA 4: QUOTAS, DESCONTOS, INDICAÇÕES & ACESSO PORTAL
-                     ========================================================= -->
+                <!-- ABA 4: QUOTAS, PARCERIAS, DESCONTOS & PORTAL -->
                 <div v-if="canAdmin" v-show="abaAtiva === 'financeiro'" class="space-y-5">
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
@@ -613,11 +649,52 @@ function removerFotoAtual() {
                         </div>
                     </div>
 
+                    <!-- Múltiplas Parcerias Institucionais & Desconto Acumulado -->
+                    <div class="rounded-2xl border border-gray-200 bg-gray-50/80 p-4 space-y-3.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-stoneGold">Protocolos & Convénios</span>
+                                <h4 class="font-display font-bold text-xs uppercase tracking-wider text-obsidian">
+                                    Instituições Parceiras Associadas (Múltipla Escolha)
+                                </h4>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                                Desconto Parcerias: -{{ descontoParceriaPercent.toFixed(0) }}%
+                            </span>
+                        </div>
+
+                        <div v-if="!parceriasAtivasDisponiveis.length" class="text-[11px] text-gray-500">
+                            Não existem parcerias ativas configuradas.
+                        </div>
+
+                        <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <label
+                                v-for="p in parceriasAtivasDisponiveis"
+                                :key="p.id"
+                                class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-gray-200 hover:border-obsidian cursor-pointer transition select-none"
+                            >
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <input
+                                        type="checkbox"
+                                        :value="Number(p.id)"
+                                        v-model="form.parceria_ids"
+                                        class="rounded border-gray-300 text-obsidian focus:ring-0"
+                                    />
+                                    <span class="font-bold text-obsidian truncate">{{ p.nome }}</span>
+                                </div>
+                                <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-bold shrink-0">
+                                    -{{ Number(p.desconto_percentagem ?? 0).toFixed(0) }}%
+                                </span>
+                            </label>
+                        </div>
+                        <p v-if="form.errors.parceria_ids" class="text-crimson font-semibold">{{ form.errors.parceria_ids }}</p>
+                    </div>
+
                     <!-- PAINEL DE DESCONTO APLICADO, PADRINHO & AFILHADOS -->
                     <div v-if="aluno" class="rounded-2xl border border-gray-200 bg-offwhite/70 p-4 space-y-4">
                         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2.5">
                             <div>
-                                <span class="text-[10px] font-bold uppercase tracking-wider text-crimson">Programa Traz um Amigo</span>
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-crimson">Descontos & Programa Traz um Amigo</span>
                                 <h4 class="font-display font-bold text-xs uppercase tracking-wider text-obsidian">
                                     Desconto Aplicado, Padrinho & Afilhados
                                 </h4>
@@ -629,11 +706,10 @@ function removerFotoAtual() {
                                     : 'bg-gray-100 text-gray-600 border-gray-200'"
                                 class="px-2.5 py-1 rounded-lg border text-[11px] font-bold"
                             >
-                                Desconto Ativo: {{ descontoAtivoPercent.toFixed(0) }}%
+                                Desconto Total: {{ descontoAtivoPercent.toFixed(0) }}%
                             </span>
                         </div>
 
-                        <!-- Cálculo Resumido da Mensalidade -->
                         <div class="grid grid-cols-3 gap-2 bg-white p-3 rounded-xl border border-gray-200 text-center">
                             <div>
                                 <span class="block text-[10px] font-bold uppercase text-gray-400">Quota Base</span>
@@ -645,20 +721,19 @@ function removerFotoAtual() {
                                 <span class="block text-[10px] font-bold uppercase text-emerald-600">Desconto</span>
                                 <span class="font-display font-bold text-sm text-emerald-700 mt-0.5 block">
                                     -{{ descontoAtivoPercent.toFixed(0) }}%
-                                    <span v-if="descontoAtivoPercent > 0" class="text-[10px] font-normal">
-                                        (-{{ (Number(form.mensalidade_valor || 0) - mensalidadeFinalCalculada).toFixed(2) }} €)
+                                    <span v-if="descontoAtivoPercent > 0" class="text-[10px] font-normal block">
+                                        Amigos: -{{ descontoAmigosPercent.toFixed(0) }}% | Parcerias: -{{ descontoParceriaPercent.toFixed(0) }}%
                                     </span>
                                 </span>
                             </div>
                             <div>
                                 <span class="block text-[10px] font-bold uppercase text-gray-400">A Pagar / Mês</span>
                                 <span class="font-display font-bold text-sm text-obsidian mt-0.5 block">
-                                    {{ aluno.mensalidade_final }} €
+                                    {{ mensalidadeFinalCalculada.toFixed(2) }} €
                                 </span>
                             </div>
                         </div>
 
-                        <!-- Padrinho (Quem indicou este aluno) -->
                         <div class="bg-white px-3.5 py-2.5 rounded-xl border border-gray-200 flex items-center justify-between gap-2">
                             <span class="font-bold text-gray-600">Padrinho (Quem indicou):</span>
                             <span v-if="aluno.padrinho" class="inline-flex items-center gap-1.5 font-bold text-obsidian">
@@ -668,7 +743,6 @@ function removerFotoAtual() {
                             <span v-else class="text-gray-400 italic">Inscrição direta (sem padrinho)</span>
                         </div>
 
-                        <!-- Afilhados (Amigos trazidos por este aluno) -->
                         <div class="space-y-2">
                             <div class="flex items-center justify-between">
                                 <span class="font-bold text-gray-700">
@@ -739,9 +813,7 @@ function removerFotoAtual() {
                     </div>
                 </div>
 
-                <!-- =========================================================
-                     ABA 5: OBSERVAÇÕES & NOTAS
-                     ========================================================= -->
+                <!-- ABA 5: NOTAS -->
                 <div v-show="abaAtiva === 'notas'" class="space-y-4">
                     <div>
                         <label class="block font-bold text-gray-700 mb-1.5">

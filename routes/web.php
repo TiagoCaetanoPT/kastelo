@@ -2,14 +2,16 @@
 
 use App\Http\Controllers\AlunoController;
 use App\Http\Controllers\DojoController;
+use App\Http\Controllers\EventoController;
 use App\Http\Controllers\FinanceiroController;
 use App\Http\Controllers\GraduacaoController;
+use App\Http\Controllers\PagamentoOnlineController;
+use App\Http\Controllers\ParceriaController;
 use App\Http\Controllers\PerfilController;
 use App\Http\Controllers\PoloController;
 use App\Http\Controllers\PublicoController;
 use App\Http\Controllers\TreinoController;
 use App\Http\Controllers\WhatsappController;
-use App\Http\Controllers\EventoController;
 use Illuminate\Support\Facades\Route;
 
 // =========================================================================
@@ -25,11 +27,16 @@ Route::post('/aula-experimental', [PublicoController::class, 'storeAulaExperimen
     ->middleware('throttle:10,1') // Permite no máximo 10 pedidos por 1 minuto
     ->name('aula-experimental.store');
 
+
 Route::middleware(['auth', 'verified'])->group(function () {
 
     // =====================================================================
     // 1. TODOS OS UTILIZADORES AUTENTICADOS (Diretor, Treinador, Admin, Aluno)
     // =====================================================================
+    // Pagamentos Online (Geração & Simulação)
+    Route::post('/pagamentos-online', [PagamentoOnlineController::class, 'store'])->name('pagamentos-online.store');
+    Route::post('/pagamentos-online/{pagamentoOnline}/simular-pago', [PagamentoOnlineController::class, 'simularConfirmacao'])->name('pagamentos-online.simular');
+
     Route::get('/dashboard', [DojoController::class, 'index'])->name('dashboard');
     Route::match(['post', 'patch'], '/meu-perfil', [PerfilController::class, 'updateMeuPerfil'])->name('meu-perfil.update');
     Route::put('/minha-password', [PerfilController::class, 'updateMinhaPassword'])->name('minha-password.update');
@@ -99,6 +106,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/whatsapp/grupos/{grupo}/participantes', [WhatsappController::class, 'listarParticipantes'])->name('whatsapp.grupos.participantes');
         Route::post('/whatsapp/grupos/{grupo}/participante', [WhatsappController::class, 'gerirParticipante'])->name('whatsapp.grupos.gerir-participante');
         Route::post('/whatsapp/grupos/{grupo}/mensagem', [WhatsappController::class, 'enviarMensagem'])->name('whatsapp.grupos.mensagem');
+
+        // Instituições Parceiras / Parcerias
+        Route::post('/parcerias', [ParceriaController::class, 'store'])->name('parcerias.store');
+        Route::match(['put', 'patch'], '/parcerias/{parceria}', [ParceriaController::class, 'update'])->name('parcerias.update');
+        Route::delete('/parcerias/{parceria}', [ParceriaController::class, 'destroy'])->name('parcerias.destroy');
     });
 
     // =====================================================================
