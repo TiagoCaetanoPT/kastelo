@@ -7,13 +7,12 @@ import DojoHeader from '@/Components/Dojo/DojoHeader.vue';
 import MinhaContaView from '@/Components/Dojo/MinhaContaView.vue';
 import AlunoPortalView from '@/Components/Dojo/AlunoPortalView.vue';
 import KpiStatsGrid from '@/Components/Dojo/KpiStatsGrid.vue';
-import ChamadaTab from '@/Components/Dojo/ChamadaTab.vue';
 import AlunosTab from '@/Components/Dojo/AlunosTab.vue';
 import PlanosTab from '@/Components/Dojo/PlanosTab.vue';
 import PedidosTab from '@/Components/Dojo/PedidosTab.vue';
 import AlunoFormModal from '@/Components/Dojo/AlunoFormModal.vue';
 import CrmDashboardView from '@/Components/Dojo/CrmDashboardView.vue';
-import HistoricoChamadasTab from '@/Components/Dojo/HistoricoChamadasTab.vue';
+import PresencasTab from '@/Components/Dojo/PresencasTab.vue';
 import AssiduidadeAnalyticsTab from '@/Components/Dojo/AssiduidadeAnalyticsTab.vue';
 import ParceriasGestaoModal from '@/Components/Dojo/ParceriasGestaoModal.vue';
 
@@ -218,11 +217,11 @@ const kpis = computed(() => {
                     <button
                         type="button"
                         v-if="canTech"
-                        @click="activeTab = 'chamada'"
-                        :class="activeTab === 'chamada' ? 'bg-obsidian text-white' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'"
+                        @click="activeTab = 'historico'"
+                        :class="activeTab === 'historico' ? 'bg-obsidian text-white' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'"
                         class="px-4 py-2 rounded-xl text-xs sm:text-sm font-display font-bold transition cursor-pointer"
                     >
-                        Folha de Chamada
+                        Presenças
                     </button>
 
                     <button
@@ -244,16 +243,7 @@ const kpis = computed(() => {
                         Planos de Treino
                     </button>
 
-                    <button
-                        type="button"
-                        v-if="canTech"
-                        @click="activeTab = 'historico'"
-                        :class="activeTab === 'historico' ? 'bg-obsidian text-white' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'"
-                        class="px-4 py-2 rounded-xl text-xs sm:text-sm font-display font-bold transition cursor-pointer"
-                    >
-                        Histórico Chamadas
-                    </button>
-
+                    
                     <button
                         type="button"
                         v-if="canTech"
@@ -299,20 +289,9 @@ const kpis = computed(() => {
                 </button>
             </div>
 
-            <!-- FOLHA DE CHAMADA (COM PLANO ESTRUTURADO) -->
-            <ChamadaTab
-                v-if="canTech && activeTab === 'chamada'"
-                :alunos="alunos"
-                :polos="polos"
-                :presencas-dia="presencasDia"
-                :data-filtro="dataFiltro"
-                :planos="planos"
-                :sessoes-treino="sessoesTreino"
-            />
-
-            <!-- HISTÓRICO DE CHAMADAS & PLANOS REALIZADOS -->
-            <HistoricoChamadasTab
-                v-else-if="canTech && activeTab === 'historico'"
+            <!-- HISTÓRICO DE CHAMADAS / PRESENÇAS & PLANOS REALIZADOS  -->
+            <PresencasTab
+                v-if="canTech && activeTab === 'historico'"
                 :alunos="alunos"
                 :polos="polos"
                 :planos="planos"
