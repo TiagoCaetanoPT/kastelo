@@ -14,10 +14,12 @@ use App\Models\Polo;
 use App\Models\User;
 use App\Services\AlunoInscricaoService;
 use App\Services\EvolutionService;
+use App\Http\Requests\EnviarWhatsappPedidoRequest;
+use App\Http\Requests\StoreExameGraduacaoRequest;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -44,37 +46,44 @@ class AlunoController extends Controller
             $emailPreferencial = null;
         }
 
-        $acesso = $this->criarUtilizadorParaAluno(
-            $data['nome'],
-            $emailPreferencial,
-            $data['criar_acesso_pass'] ?? null
-        );
-
         $estadoInicial = $data['mensalidade_estado'];
         $parceriaIds = $data['parceria_ids'] ?? null;
+        $passwordInicial = $data['criar_acesso_pass'] ?? null;
         unset($data['mensalidade_estado'], $data['criar_acesso_pass'], $data['parceria_ids']);
 
-        $data['isento_mensalidade'] = ($estadoInicial === 'Isento');
-        $data['user_id'] = $acesso['user']->id;
-        $data['ativo'] = true;
+        $acesso = DB::transaction(function () use ($request, $data, $emailPreferencial, $passwordInicial, $estadoInicial, $parceriaIds) {
+            $acessoCriado = $this->criarUtilizadorParaAluno(
+                $data['nome'],
+                $emailPreferencial,
+                $passwordInicial
+            );
 
-        $aluno = Aluno::create($data);
+            $data['isento_mensalidade'] = ($estadoInicial === 'Isento');
+            $data['user_id'] = $acessoCriado['user']->id;
+            $data['ativo'] = true;
 
-        if (in_array($request->user()?->role, ['diretor', 'administrativo']) && $parceriaIds !== null) {
-            $this->sincronizarParceriasAluno($aluno, (array) $parceriaIds);
-        }
+            $aluno = Aluno::create($data);
 
-        if ($estadoInicial === 'Pago') {
-            PagamentoMensal::create([
-                'aluno_id' => $aluno->id,
-                'ano' => now()->year,
-                'mes' => now()->month,
-                'valor' => $aluno->mensalidade_valor,
-                'estado' => 'Pago',
-                'pago_em' => now(),
-                'registado_por' => $request->user()?->id,
-            ]);
-        }
+            if (in_array($request->user()?->role, ['diretor', 'administrativo']) && $parceriaIds !== null) {
+                $this->sincronizarParceriasAluno($aluno, (array) $parceriaIds);
+            }
+
+            if ($estadoInicial === 'Pago') {
+                $this->guardarPagamentoMensal(
+                    $aluno,
+                    (int) now()->year,
+                    (int) now()->month,
+                    [
+                        'valor' => $aluno->mensalidade_valor,
+                        'estado' => 'Pago',
+                        'pago_em' => now(),
+                        'registado_por' => $request->user()?->id,
+                    ]
+                );
+            }
+
+            return $acessoCriado;
+        });
 
         return to_route('dashboard')->with(
             'success',
@@ -97,69 +106,96 @@ class AlunoController extends Controller
             $data = $this->normalizarFaturacao($data);
         }
 
-        if ($aluno->user && (isset($data['nome']) || !empty($data['criar_acesso_email']) || !empty($data['criar_acesso_pass']))) {
-            $updateUser = [];
-            if (isset($data['nome'])) {
-                $updateUser['name'] = $data['nome'];
-            }
-            if (!empty($data['criar_acesso_email'])) {
-                $updateUser['email'] = $data['criar_acesso_email'];
-            }
-            if (!empty($data['criar_acesso_pass'])) {
-                $updateUser['password'] = Hash::make($data['criar_acesso_pass']);
-            }
-            if (!empty($updateUser)) {
-                $aluno->user->update($updateUser);
-            }
-        }
-
         $estadoSelecionado = $data['mensalidade_estado'] ?? null;
         $temParceriaIds = array_key_exists('parceria_ids', $data);
         $parceriaIds = $data['parceria_ids'] ?? [];
+        $criarAcessoEmail = $data['criar_acesso_email'] ?? null;
+        $criarAcessoPass = $data['criar_acesso_pass'] ?? null;
         unset($data['mensalidade_estado'], $data['criar_acesso_email'], $data['criar_acesso_pass'], $data['parceria_ids']);
 
         if ($estadoSelecionado !== null) {
             $data['isento_mensalidade'] = ($estadoSelecionado === 'Isento');
         }
 
-        $aluno->update($data);
-
-        if (in_array($request->user()?->role, ['diretor', 'administrativo']) && $temParceriaIds) {
-            $this->sincronizarParceriasAluno($aluno, (array) $parceriaIds);
-        }
-
-        if ($estadoSelecionado !== null) {
-            $mesAtual = now()->month;
-            $anoAtual = now()->year;
-
-            if ($estadoSelecionado === 'Pago') {
-                PagamentoMensal::updateOrCreate(
-                    ['aluno_id' => $aluno->id, 'ano' => $anoAtual, 'mes' => $mesAtual],
-                    [
-                        'valor' => $aluno->mensalidade_valor,
-                        'estado' => 'Pago',
-                        'pago_em' => now(),
-                        'registado_por' => $request->user()?->id,
-                    ]
-                );
-            } else {
-                PagamentoMensal::where('aluno_id', $aluno->id)
-                    ->where('ano', $anoAtual)
-                    ->where('mes', $mesAtual)
-                    ->delete();
+        DB::transaction(function () use ($request, $aluno, $data, $criarAcessoEmail, $criarAcessoPass, $temParceriaIds, $parceriaIds, $estadoSelecionado) {
+            if ($aluno->user && (isset($data['nome']) || !empty($criarAcessoEmail) || !empty($criarAcessoPass))) {
+                $updateUser = [];
+                if (isset($data['nome'])) {
+                    $updateUser['name'] = $data['nome'];
+                }
+                if (!empty($criarAcessoEmail)) {
+                    $updateUser['email'] = $criarAcessoEmail;
+                }
+                if (!empty($criarAcessoPass)) {
+                    $updateUser['password'] = Hash::make($criarAcessoPass);
+                }
+                if (!empty($updateUser)) {
+                    $aluno->user->update($updateUser);
+                }
             }
-        }
+
+            $aluno->update($data);
+
+            if (in_array($request->user()?->role, ['diretor', 'administrativo']) && $temParceriaIds) {
+                $this->sincronizarParceriasAluno($aluno, (array) $parceriaIds);
+            }
+
+            if ($estadoSelecionado !== null) {
+                $mesAtual = (int) now()->month;
+                $anoAtual = (int) now()->year;
+
+                if ($estadoSelecionado === 'Pago') {
+                    $this->guardarPagamentoMensal(
+                        $aluno,
+                        $anoAtual,
+                        $mesAtual,
+                        [
+                            'valor' => $aluno->mensalidade_valor,
+                            'estado' => 'Pago',
+                            'pago_em' => now(),
+                            'registado_por' => $request->user()?->id,
+                        ]
+                    );
+                } else {
+                    PagamentoMensal::withTrashed()
+                        ->where('aluno_id', $aluno->id)
+                        ->where('ano', $anoAtual)
+                        ->where('mes', $mesAtual)
+                        ->forceDelete();
+                }
+            }
+        });
 
         return back(303)->with('success', 'Ficha do atleta atualizada.');
     }
 
-    private function sincronizarParceriasAluno(Aluno $aluno, array $parceriaIds): void
+    private function guardarPagamentoMensal(Aluno $aluno, int $ano, int $mes, array $atributos): PagamentoMensal
     {
-        if (! Schema::hasTable('aluno_parceria') || ! Schema::hasTable('parcerias')) {
-            return;
+        $pagamento = PagamentoMensal::withTrashed()
+            ->where('aluno_id', $aluno->id)
+            ->where('ano', $ano)
+            ->where('mes', $mes)
+            ->first();
+
+        if ($pagamento) {
+            if ($pagamento->trashed()) {
+                $pagamento->restore();
+            }
+            $pagamento->update($atributos);
+
+            return $pagamento->fresh();
         }
 
-        if (! method_exists($aluno, 'parcerias')) {
+        return PagamentoMensal::create(array_merge([
+            'aluno_id' => $aluno->id,
+            'ano' => $ano,
+            'mes' => $mes,
+        ], $atributos));
+    }
+
+    private function sincronizarParceriasAluno(Aluno $aluno, array $parceriaIds): void
+    {
+        if (!method_exists($aluno, 'parcerias')) {
             return;
         }
 
@@ -183,13 +219,6 @@ class AlunoController extends Controller
         }
 
         $aluno->parcerias()->sync($syncData);
-
-        if (Schema::hasColumn('alunos', 'desconto_parceria_percentagem')) {
-            $totalDesconto = collect($syncData)->sum(fn ($pivot) => (float) ($pivot['desconto_percentagem'] ?? 0));
-            $aluno->update([
-                'desconto_parceria_percentagem' => min(50, round($totalDesconto, 2)),
-            ]);
-        }
     }
 
     public function destroy(Request $request, Aluno $aluno)
@@ -227,8 +256,6 @@ class AlunoController extends Controller
     {
         abort_unless(in_array($request->user()->role, ['diretor', 'administrativo']), 403);
 
-        $acesso = $this->criarUtilizadorParaAluno($pedido->nome);
-
         $escalaoNormalizado = match (true) {
             str_contains($pedido->escalao ?? '', '4') || str_contains($pedido->escalao ?? '', 'Infantil') => 'Infantil (4-6)',
             str_contains($pedido->escalao ?? '', '7') || str_contains($pedido->escalao ?? '', 'Jovem') => 'Jovem (7-13)',
@@ -238,48 +265,47 @@ class AlunoController extends Controller
             default => 'Jovem (7-13)',
         };
 
-        $dadosAluno = [
-            'user_id' => $acesso['user']->id,
-            'nome' => $pedido->nome,
-            'escalao' => $escalaoNormalizado,
-            'polo_id' => $pedido->polo_id ?? Polo::where('ativo', true)->orderBy('ordem')->value('id'),
-            'graduacao_id' => Graduacao::where('ativo', true)->orderBy('ordem')->value('id') ?? 1,
-            'telefone' => $pedido->telefone,
-            'mensalidade_valor' => 30.00,
-            'isento_mensalidade' => false,
-            'seguro_estado' => 'Pendente',
-            'apto_exame' => false,
-            'ativo' => true,
-            'notas' => 'Convertido a partir de pedido de aula experimental.',
-            'data_inicio_cobranca' => now()->startOfMonth()->toDateString(),
-        ];
+        $resultado = DB::transaction(function () use ($pedido, $escalaoNormalizado) {
+            $acessoCriado = $this->criarUtilizadorParaAluno($pedido->nome);
 
-        if (Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
-            $dadosAluno['indicado_por_aluno_id'] = $pedido->padrinho_aluno_id ?? null;
-        }
+            Aluno::create([
+                'user_id' => $acessoCriado['user']->id,
+                'indicado_por_aluno_id' => $pedido->padrinho_aluno_id ?? null,
+                'nome' => $pedido->nome,
+                'escalao' => $escalaoNormalizado,
+                'polo_id' => $pedido->polo_id ?? Polo::where('ativo', true)->orderBy('ordem')->value('id'),
+                'graduacao_id' => Graduacao::where('ativo', true)->orderBy('ordem')->value('id') ?? 1,
+                'telefone' => $pedido->telefone,
+                'mensalidade_valor' => 30.00,
+                'isento_mensalidade' => false,
+                'seguro_estado' => 'Pendente',
+                'apto_exame' => false,
+                'ativo' => true,
+                'notas_administrativas' => 'Convertido a partir de pedido de aula experimental.',
+                'data_inicio_cobranca' => now()->startOfMonth()->toDateString(),
+            ]);
 
-        Aluno::create($dadosAluno);
+            $pedido->update(['estado' => 'Convertido']);
 
-        $pedido->update(['estado' => 'Convertido']);
-
-        $msgDesconto = '';
-        if (!empty($pedido->padrinho_aluno_id) && Schema::hasColumn('alunos', 'indicado_por_aluno_id')) {
-            $padrinho = Aluno::find($pedido->padrinho_aluno_id);
-            if ($padrinho) {
-                $ativos = $padrinho->afilhados()->where('ativo', true)->count();
-                $novoDesconto = min(30, $ativos * 10);
-
-                if (Schema::hasColumn('alunos', 'desconto_percentagem')) {
-                    $padrinho->update(['desconto_percentagem' => max((float) $padrinho->desconto_percentagem, (float) $novoDesconto)]);
+            $msgDesconto = '';
+            if (!empty($pedido->padrinho_aluno_id)) {
+                $padrinho = Aluno::withTrashed()->find($pedido->padrinho_aluno_id);
+                if ($padrinho) {
+                    $ativos = $padrinho->afilhados()->where('ativo', true)->count();
+                    $novoDesconto = min(30, $ativos * 10);
+                    $msgDesconto = " | Desconto de {$novoDesconto}% atribuído ao padrinho {$padrinho->nome}!";
                 }
-
-                $msgDesconto = " | Desconto de {$novoDesconto}% atribuído ao padrinho {$padrinho->nome}!";
             }
-        }
+
+            return [
+                'acesso' => $acessoCriado,
+                'msgDesconto' => $msgDesconto,
+            ];
+        });
 
         return redirect()->route('dashboard', [], 303)->with(
             'success',
-            "{$pedido->nome} inscrito! Login: {$acesso['email']} (Pass: {$acesso['password']}){$msgDesconto}"
+            "{$pedido->nome} inscrito! Login: {$resultado['acesso']['email']} (Pass: {$resultado['acesso']['password']}){$resultado['msgDesconto']}"
         );
     }
 
@@ -357,11 +383,9 @@ class AlunoController extends Controller
         ];
     }
 
-    public function enviarWhatsappPedido(Request $request, PedidoExperimental $pedido)
+    public function enviarWhatsappPedido(EnviarWhatsappPedidoRequest $request, PedidoExperimental $pedido)
     {
-        $validated = $request->validate([
-            'mensagem' => ['required', 'string', 'min:2', 'max:2000'],
-        ]);
+        $validated = $request->validated();
 
         if (empty($pedido->telefone)) {
             return back(303)->with('error', 'Este pedido não tem número de telemóvel associado.');
@@ -369,7 +393,7 @@ class AlunoController extends Controller
 
         $enviado = EvolutionService::sendText($pedido->telefone, $validated['mensagem']);
 
-        if (!$enviado) {
+        if (! $enviado) {
             return back(303)->with('error', 'Falha ao enviar mensagem via WhatsApp. Verifique a ligação à Evolution API.');
         }
 
@@ -380,33 +404,26 @@ class AlunoController extends Controller
         return back(303)->with('success', "Mensagem enviada para {$pedido->nome}!");
     }
 
-    public function storeExame(Request $request, Aluno $aluno)
+    public function storeExame(StoreExameGraduacaoRequest $request, Aluno $aluno)
     {
-        abort_unless(in_array($request->user()->role, ['diretor', 'treinador', 'administrativo']), 403);
+        $validated = $request->validated();
 
-        $validated = $request->validate([
-            'graduacao_id' => ['required', 'integer', 'exists:graduacoes,id'],
-            'data_exame' => ['required', 'date'],
-            'resultado' => ['required', 'in:Aprovado,Aprovado com Mérito,Adiado'],
-            'examinador' => ['nullable', 'string', 'max:255'],
-            'observacoes' => ['nullable', 'string'],
-            'nova_data_prevista' => ['nullable', 'date'],
-        ]);
-
-        $aluno->examesGraduacao()->create([
-            'graduacao_id' => $validated['graduacao_id'],
-            'data_exame' => $validated['data_exame'],
-            'resultado' => $validated['resultado'],
-            'examinador' => $validated['examinador'] ?? null,
-            'observacoes' => $validated['observacoes'] ?? null,
-        ]);
-
-        if (in_array($validated['resultado'], ['Aprovado', 'Aprovado com Mérito'])) {
-            $aluno->update([
+        DB::transaction(function () use ($aluno, $validated) {
+            $aluno->examesGraduacao()->create([
                 'graduacao_id' => $validated['graduacao_id'],
-                'proximo_exame_previsto' => $validated['nova_data_prevista'] ?? null,
+                'data_exame' => $validated['data_exame'],
+                'resultado' => $validated['resultado'],
+                'examinador' => $validated['examinador'] ?? null,
+                'observacoes' => $validated['observacoes'] ?? null,
             ]);
-        }
+
+            if (in_array($validated['resultado'], ['Aprovado', 'Aprovado com Mérito'])) {
+                $aluno->update([
+                    'graduacao_id' => $validated['graduacao_id'],
+                    'proximo_exame_previsto' => $validated['nova_data_prevista'] ?? null,
+                ]);
+            }
+        });
 
         return back(303)->with('success', 'Exame registado e graduação do praticante atualizada!');
     }
